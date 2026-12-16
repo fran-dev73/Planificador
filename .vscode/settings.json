@@ -1,0 +1,13 @@
+{
+    // Reutiliza la compilación que el servidor de lenguaje ya tiene hecha en segundo plano en lugar
+    // de recompilar todos los ficheros
+    "al.incrementalBuild": true,
+
+    "al.compilationOptions": {
+        "parallel": true,
+        // Por defecto son 2 hilos. Esta máquina tiene 4 núcleos: dejamos uno libre para VS Code y el
+        // servidor de lenguaje, que si no se quedan sin CPU y el editor se atasca mientras compila.
+        "maxDegreeOfParallelism": 7,
+        "continueBuildOnError": false
+    }
+}

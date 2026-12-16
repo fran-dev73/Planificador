@@ -1,0 +1,7 @@
+.alpackages/
+.alcache/
+.vscode/*
+!.vscode/settings.json
+*.app
+*.stackdump
+.mcp.json
