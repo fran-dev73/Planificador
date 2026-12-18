@@ -1,6 +1,10 @@
-namespace ProyectoVictor.MPS;
+namespace AntonioNadal.Planificador;
 
-enum 52002 "PVR Estado Lin. Secuenciacion"
+/// <summary>
+/// Resultado de cada línea de la propuesta de secuenciación: colocada o el motivo por el que no
+/// cabe.
+/// </summary>
+enum 52002 "PLN Estado Lin. Secuenciacion"
 {
     Extensible = true;
 

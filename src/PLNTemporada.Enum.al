@@ -1,6 +1,9 @@
-namespace ProyectoVictor.MPS;
+namespace AntonioNadal.Planificador;
 
-enum 52000 "PVR Temporada"
+/// <summary>
+/// Temporada alta o baja de una semana.
+/// </summary>
+enum 52000 "PLN Temporada"
 {
     Extensible = true;
 

@@ -1,62 +1,60 @@
-namespace ProyectoVictor.MPS;
+namespace AntonioNadal.Planificador;
 
 using Microsoft.Inventory.Item;
-using Microsoft.Projects.Resources.Resource;
 
 /// <summary>
-/// Hueco de capacidad del secuenciador: una línea en un día laborable, con los
-/// minutos útiles, lo ya ocupado y el formato y el granel del bloque.
+/// Capacidad de una línea en un día laborable para el secuenciador: minutos disponibles, minutos ya
+/// ocupados y el formato y el granel que lleva.
 /// </summary>
-table 52005 "PVR Hueco Secuenciacion"
+table 52005 "PLN Hueco Secuenciacion"
 {
     Caption = 'Hueco secuenciación';
     TableType = Temporary;
 
     fields
     {
-        field(1; "Slot No."; Integer)
+        field(1; "No. Hueco"; Integer)
         {
             Caption = 'Nº hueco';
             ToolTip = 'Especifica el orden del hueco: semana, día y línea.';
         }
-        field(2; "Slot Date"; Date)
+        field(2; "Dia"; Date)
         {
             Caption = 'Día';
             ToolTip = 'Especifica el día del hueco.';
         }
-        field(3; "Line No."; Code[20])
+        field(3; "Linea"; Code[20])
         {
             Caption = 'Línea';
             ToolTip = 'Especifica la línea del hueco.';
-            TableRelation = Resource;
         }
-        field(4; "Week Start Date"; Date)
+        field(4; "Lunes Semana"; Date)
         {
             Caption = 'Lunes de la semana';
             ToolTip = 'Especifica el lunes de la semana del hueco.';
         }
-        field(5; "Capacity Min."; Integer)
+        field(5; "Capacidad Min."; Integer)
         {
             Caption = 'Capacidad (min)';
             ToolTip = 'Especifica los minutos útiles del día en la línea.';
         }
-        field(6; "Used Min."; Decimal)
+        field(6; "Ocupado Min."; Decimal)
         {
             Caption = 'Ocupado (min)';
             ToolTip = 'Especifica los minutos ya ocupados, contando cambios y limpiezas.';
         }
-        field(7; "Format Code"; Code[20])
+        field(7; "Formato Bloque"; Code[20])
         {
             Caption = 'Formato del bloque';
             ToolTip = 'Especifica el formato de la primera fabricación del día en la línea.';
         }
-        field(8; "Bulk Item No."; Code[20])
+        field(8; "Granel Bloque"; Code[20])
         {
             Caption = 'Granel del bloque';
             ToolTip = 'Especifica el granel de la primera fabricación del día en la línea.';
             TableRelation = Item;
         }
-        field(9; "Item Count"; Integer)
+        field(9; "No. Fabricaciones"; Integer)
         {
             Caption = 'Nº fabricaciones';
             ToolTip = 'Especifica cuántas fabricaciones de la propuesta hay en el hueco.';
@@ -65,11 +63,11 @@ table 52005 "PVR Hueco Secuenciacion"
 
     keys
     {
-        key(PK; "Slot No.")
+        key(PK; "No. Hueco")
         {
             Clustered = true;
         }
-        key(DayLine; "Slot Date", "Line No.")
+        key(DayLine; "Dia", "Linea")
         {
         }
     }

@@ -1,51 +1,65 @@
-namespace ProyectoVictor.MPS;
+namespace AntonioNadal.Planificador;
 
 using Microsoft.Inventory.Item;
 
-tableextension 52000 "PVR Producto MPS" extends Item
+/// <summary>
+/// Campos del planificador en el producto (formato, excluir del MPS, bajo pedido) y el
+/// filtro de qué productos entran en el MPS: productos propios activos, no bloqueados y no
+/// excluidos.
+/// </summary>
+tableextension 52000 "PLN Producto MPS" extends Item
 {
     fields
     {
-        field(52000; "PVR Include in MPS"; Boolean)
+        field(52007; "PLN Excluir MPS"; Boolean)
         {
-            Caption = 'Incluir en MPS';
-            ToolTip = 'Especifica si el producto entra en el cálculo de la propuesta del MPS.';
+            Caption = 'Excluir de MPS';
+            ToolTip = 'Especifica si el producto propio queda fuera del MPS. Sin marcar, todo producto propio activo y no bloqueado entra en el MPS.';
             DataClassification = CustomerContent;
         }
-        field(52001; "PVR Format Code"; Code[20])
+        field(52001; "PLN Cod. Formato"; Code[20])
         {
             Caption = 'Cód. formato';
             ToolTip = 'Especifica el formato del producto, que da las semanas de seguridad y cobertura, las fabricaciones anuales y el límite de bajo pedido.';
             DataClassification = CustomerContent;
-            TableRelation = "PVR Formato";
+            TableRelation = "PLN Formato";
         }
-        field(52002; "PVR Accion Bajo Pedido"; Enum "PVR Accion Bajo Pedido")
+        field(52002; "PLN Accion Bajo Pedido"; Enum "PLN Accion Bajo Pedido")
         {
             Caption = 'Acción bajo pedido';
             ToolTip = 'Especifica si el producto se fuerza a bajo pedido, se excluye o lo decide la previsión anual frente al límite del formato.';
             DataClassification = CustomerContent;
         }
-        field(52003; "PVR Fixed Stock"; Boolean)
+        field(52006; "PLN Atributo Envase"; Code[20])
         {
-            Caption = 'Stock fijo';
-            ToolTip = 'Especifica si el producto se repone con la política de stock fijo en lugar del cálculo por cobertura.';
+            Caption = 'Atributo envase';
+            ToolTip = 'Especifica el atributo de la botella o la caja: agrupa los envases equivalentes. La pareja de atributos de botella y caja de la L.M. de ensamblado da el formato del producto propio.';
             DataClassification = CustomerContent;
-        }
-        field(52004; "PVR Fixed Stock Min. Pallets"; Decimal)
-        {
-            Caption = 'Stock fijo mínimo (palets)';
-            ToolTip = 'Especifica el stock mínimo en palets. Si el stock de la semana baja de él, se propone la fabricación fija.';
-            DataClassification = CustomerContent;
-            DecimalPlaces = 0 : 2;
-            MinValue = 0;
-        }
-        field(52005; "PVR Fixed Stock Prod. Pallets"; Decimal)
-        {
-            Caption = 'Stock fijo fabricación (palets)';
-            ToolTip = 'Especifica cuántos palets se proponen fabricar cuando el stock baja del mínimo.';
-            DataClassification = CustomerContent;
-            DecimalPlaces = 0 : 2;
-            MinValue = 0;
+            TableRelation = "PLN Atributo Envase".Codigo;
         }
     }
+
+    /// <summary>
+    /// Filtra el universo del MPS: productos propios activos, no bloqueados y sin «Excluir de MPS».
+    /// Es la única definición del universo (en Node, universoPlanSql).
+    /// </summary>
+    procedure PLNFiltrarUniversoMPS()
+    begin
+        SetRange("Clase de articulo", "Clase de articulo"::"Prod. Propio");
+        SetRange("Estado Producto", "Estado Producto"::Activo);
+        SetRange(Blocked, false);
+        SetRange("PLN Excluir MPS", false);
+    end;
+
+    /// <summary>
+    /// Si el producto está en el universo del MPS. Solo necesita el «No.» cargado.
+    /// </summary>
+    procedure PLNEnUniversoMPS(): Boolean
+    var
+        Item: Record Item;
+    begin
+        Item.PLNFiltrarUniversoMPS();
+        Item.SetRange("No.", "No.");
+        exit(not Item.IsEmpty());
+    end;
 }

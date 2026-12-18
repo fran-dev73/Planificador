@@ -1,10 +1,13 @@
-namespace ProyectoVictor.MPS;
+namespace AntonioNadal.Planificador;
 
-page 52002 "PVR Semanas Temporada"
+/// <summary>
+/// Semanas de temporada alta. Las que no están en la lista son de temporada baja.
+/// </summary>
+page 52002 "PLN Semanas Temporada"
 {
     Caption = 'Temporadas por semana';
     PageType = List;
-    SourceTable = "PVR Semana Temporada";
+    SourceTable = "PLN Semana Temporada";
     ApplicationArea = All;
     UsageCategory = Administration;
 
@@ -14,8 +17,8 @@ page 52002 "PVR Semanas Temporada"
         {
             repeater(Weeks)
             {
-                field("Week No."; Rec."Week No.") { }
-                field(Season; Rec.Season) { }
+                field("Semana"; Rec."Semana") { }
+                field("Temporada"; Rec."Temporada") { }
             }
         }
     }

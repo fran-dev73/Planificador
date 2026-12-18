@@ -1,11 +1,15 @@
-namespace ProyectoVictor.MPS;
+namespace AntonioNadal.Planificador;
 
-page 52004 "PVR Propuesta Secuenciacion"
+/// <summary>
+/// Propuesta de secuenciación del usuario: «Generar» reparte en líneas y días lo pendiente del MPS;
+/// «Aplicar» crea los pedidos de ensamblado.
+/// </summary>
+page 52004 "PLN Propuesta Secuenciacion"
 {
     Caption = 'Propuesta de secuenciación';
     PageType = List;
-    SourceTable = "PVR Linea Secuenciacion";
-    SourceTableView = sorting("User ID", "Assigned Date", "Line No.", Sequence);
+    SourceTable = "PLN Linea Secuenciacion";
+    SourceTableView = sorting("Id. Usuario", "Dia", "Linea", "Orden Dia");
     ApplicationArea = All;
     UsageCategory = Tasks;
     InsertAllowed = false;
@@ -16,27 +20,27 @@ page 52004 "PVR Propuesta Secuenciacion"
         {
             repeater(Lines)
             {
-                field(Status; Rec.Status)
+                field("Estado"; Rec."Estado")
                 {
                     Editable = false;
                     StyleExpr = StatusStyle;
                 }
-                field("Item No."; Rec."Item No.") { Editable = false; }
-                field("Format Code"; Rec."Format Code") { Editable = false; }
-                field("Bulk Item No."; Rec."Bulk Item No.") { Editable = false; }
-                field(Quantity; Rec.Quantity) { Editable = false; }
-                field("Line No."; Rec."Line No.") { }
-                field("Assigned Date"; Rec."Assigned Date") { }
-                field(Sequence; Rec.Sequence) { }
-                field(Minutes; Rec.Minutes) { Editable = false; }
-                field("Origin Week Start Date"; Rec."Origin Week Start Date") { Editable = false; }
-                field("Proposal Count"; Rec."Proposal Count") { Editable = false; }
-                field("Sales Shortage"; Rec."Sales Shortage") { Editable = false; }
-                field("Week Deficit"; Rec."Week Deficit") { Editable = false; }
-                field(Displaced; Rec.Displaced) { Editable = false; }
-                field(Aggregated; Rec.Aggregated) { Editable = false; }
-                field("Block Split"; Rec."Block Split") { Editable = false; }
-                field(Score; Rec.Score) { Editable = false; }
+                field("No. Producto"; Rec."No. Producto") { Editable = false; }
+                field("Cod. Formato"; Rec."Cod. Formato") { Editable = false; }
+                field("Granel"; Rec."Granel") { Editable = false; }
+                field("Cantidad"; Rec."Cantidad") { Editable = false; }
+                field("Linea"; Rec."Linea") { }
+                field("Dia"; Rec."Dia") { }
+                field("Orden Dia"; Rec."Orden Dia") { }
+                field("Minutos"; Rec."Minutos") { Editable = false; }
+                field("Semana Propuesta"; Rec."Semana Propuesta") { Editable = false; }
+                field("No. Propuestas"; Rec."No. Propuestas") { Editable = false; }
+                field("Falta Pedido"; Rec."Falta Pedido") { Editable = false; }
+                field("Deficit Semana"; Rec."Deficit Semana") { Editable = false; }
+                field("Desplazada"; Rec."Desplazada") { Editable = false; }
+                field("Agregada"; Rec."Agregada") { Editable = false; }
+                field("Bloque Partido"; Rec."Bloque Partido") { Editable = false; }
+                field("Prioridad"; Rec."Prioridad") { Editable = false; }
             }
         }
     }
@@ -53,7 +57,7 @@ page 52004 "PVR Propuesta Secuenciacion"
 
                 trigger OnAction()
                 var
-                    SequencingMgt: Codeunit "PVR Gestion Secuenciacion";
+                    SequencingMgt: Codeunit "PLN Gestion Secuenciacion";
                 begin
                     SequencingMgt.GenerateProposal();
                     CurrPage.Update(false);
@@ -67,7 +71,7 @@ page 52004 "PVR Propuesta Secuenciacion"
 
                 trigger OnAction()
                 var
-                    SequencingMgt: Codeunit "PVR Gestion Secuenciacion";
+                    SequencingMgt: Codeunit "PLN Gestion Secuenciacion";
                 begin
                     if not Confirm(ApplyQst) then
                         exit;
@@ -90,13 +94,13 @@ page 52004 "PVR Propuesta Secuenciacion"
     trigger OnOpenPage()
     begin
         Rec.FilterGroup(2);
-        Rec.SetRange("User ID", UserId());
+        Rec.SetRange("Id. Usuario", UserId());
         Rec.FilterGroup(0);
     end;
 
     trigger OnAfterGetRecord()
     begin
-        if Rec.Status = Rec.Status::Placed then
+        if Rec."Estado" = Rec."Estado"::Placed then
             StatusStyle := 'Favorable'
         else
             StatusStyle := 'Unfavorable';

@@ -1,10 +1,13 @@
-namespace ProyectoVictor.MPS;
+namespace AntonioNadal.Planificador;
 
-page 52000 "PVR Config. MPS"
+/// <summary>
+/// Configuración del MPS, la secuenciación y el MRP.
+/// </summary>
+page 52000 "PLN Config. MPS"
 {
     Caption = 'Configuración MPS';
     PageType = Card;
-    SourceTable = "PVR Config. MPS";
+    SourceTable = "PLN Config. MPS";
     ApplicationArea = All;
     UsageCategory = Administration;
     InsertAllowed = false;
@@ -18,55 +21,70 @@ page 52000 "PVR Config. MPS"
             {
                 Caption = 'General';
 
-                field("Forecast Name"; Rec."Forecast Name") { }
-                field("Component Forecast Name"; Rec."Component Forecast Name") { }
-                field("Horizon Weeks"; Rec."Horizon Weeks") { }
-                field("Stock Location Filter"; Rec."Stock Location Filter") { }
-                field("Pallet Unit of Measure"; Rec."Pallet Unit of Measure") { }
+                field("Semanas Horizonte"; Rec."Semanas Horizonte") { }
+                field("Anios Fallback Prevision"; Rec."Anios Fallback Prevision") { }
+            }
+            group(FormatAssignment)
+            {
+                Caption = 'Asignación de formatos';
+
+                field("Categoria Botella"; Rec."Categoria Botella") { }
+                field("Categoria Caja"; Rec."Categoria Caja") { }
+                field("Formato Sin Asignar"; Rec."Formato Sin Asignar") { }
+            }
+            group(MRP)
+            {
+                Caption = 'MRP';
+
+                field("Almacen MRP"; Rec."Almacen MRP") { }
             }
             group(DefaultPolicy)
             {
                 Caption = 'Política por defecto';
 
-                field("Def. Safety Weeks High"; Rec."Def. Safety Weeks High") { }
-                field("Def. Coverage Weeks High"; Rec."Def. Coverage Weeks High") { }
-                field("Def. Safety Weeks Low"; Rec."Def. Safety Weeks Low") { }
-                field("Def. Coverage Weeks Low"; Rec."Def. Coverage Weeks Low") { }
+                field("Sem. Seguridad Alta Def."; Rec."Sem. Seguridad Alta Def.") { }
+                field("Sem. Cobertura Alta Def."; Rec."Sem. Cobertura Alta Def.") { }
+                field("Sem. Seguridad Baja Def."; Rec."Sem. Seguridad Baja Def.") { }
+                field("Sem. Cobertura Baja Def."; Rec."Sem. Cobertura Baja Def.") { }
             }
             group(Sequencing)
             {
                 Caption = 'Secuenciación';
 
-                field("Bulk Item Category"; Rec."Bulk Item Category") { }
-                field("Seq. Window Weeks"; Rec."Seq. Window Weeks") { }
-                field("Seq. Capacity Buffer %"; Rec."Seq. Capacity Buffer %") { }
-                field("Seq. Allow Block Split"; Rec."Seq. Allow Block Split") { }
-                field("Seq. Format Change Min."; Rec."Seq. Format Change Min.") { }
-                field("Seq. Cleaning Min."; Rec."Seq. Cleaning Min.") { }
+                field("Sec. Semanas Ventana"; Rec."Sec. Semanas Ventana") { }
+                field("Sec. % Capacidad Util"; Rec."Sec. % Capacidad Util") { }
+                field("Sec. Permitir Partir Bloque"; Rec."Sec. Permitir Partir Bloque") { }
+                field("Sec. Min. Cambio Formato"; Rec."Sec. Min. Cambio Formato") { }
+                field("Sec. Min. Limpieza"; Rec."Sec. Min. Limpieza") { }
+                field("Sec. Min. Minimos Fabricacion"; Rec."Sec. Min. Minimos Fabricacion") { }
             }
             group(SequencingWeights)
             {
                 Caption = 'Pesos del secuenciador';
 
-                field("Seq. Weight Sales Shortage"; Rec."Seq. Weight Sales Shortage") { }
-                field("Seq. Weight Week Deficit"; Rec."Seq. Weight Week Deficit") { }
-                field("Seq. Weight Same Bulk"; Rec."Seq. Weight Same Bulk") { }
-                field("Seq. Weight Line Balance"; Rec."Seq. Weight Line Balance") { }
-                field("Seq. Weight Large Lot"; Rec."Seq. Weight Large Lot") { }
-                field("Seq. Weight Week Shift"; Rec."Seq. Weight Week Shift") { }
-                field("Seq. Weight Aggregate"; Rec."Seq. Weight Aggregate") { }
+                field("Sec. Peso Falta Pedido"; Rec."Sec. Peso Falta Pedido") { }
+                field("Sec. Peso Deficit Semana"; Rec."Sec. Peso Deficit Semana") { }
+                field("Sec. Peso Agrupar Granel"; Rec."Sec. Peso Agrupar Granel") { }
+                field("Sec. Peso Equilibrio Lineas"; Rec."Sec. Peso Equilibrio Lineas") { }
+                field("Sec. Peso Lote Grande"; Rec."Sec. Peso Lote Grande") { }
+                field("Sec. Peso Desplazar Semana"; Rec."Sec. Peso Desplazar Semana") { }
+                field("Sec. Peso Agregar Producto"; Rec."Sec. Peso Agregar Producto") { }
+                field("Sec. Botellas Lote Grande"; Rec."Sec. Botellas Lote Grande") { }
+                field("Sec. Penaliz. Partir Bloque"; Rec."Sec. Penaliz. Partir Bloque") { }
+                field("Sec. Min. por Punto Partir"; Rec."Sec. Min. por Punto Partir") { }
+                field("Sec. Penaliz. Partir No Urg."; Rec."Sec. Penaliz. Partir No Urg.") { }
             }
             group(SequencingCapacity)
             {
                 Caption = 'Jornada por día';
 
-                field("Seq. Capacity Day 1 Min."; Rec."Seq. Capacity Day 1 Min.") { }
-                field("Seq. Capacity Day 2 Min."; Rec."Seq. Capacity Day 2 Min.") { }
-                field("Seq. Capacity Day 3 Min."; Rec."Seq. Capacity Day 3 Min.") { }
-                field("Seq. Capacity Day 4 Min."; Rec."Seq. Capacity Day 4 Min.") { }
-                field("Seq. Capacity Day 5 Min."; Rec."Seq. Capacity Day 5 Min.") { }
-                field("Seq. Capacity Day 6 Min."; Rec."Seq. Capacity Day 6 Min.") { }
-                field("Seq. Capacity Day 7 Min."; Rec."Seq. Capacity Day 7 Min.") { }
+                field("Sec. Min. Capacidad Lunes"; Rec."Sec. Min. Capacidad Lunes") { }
+                field("Sec. Min. Capacidad Martes"; Rec."Sec. Min. Capacidad Martes") { }
+                field("Sec. Min. Capacidad Miercoles"; Rec."Sec. Min. Capacidad Miercoles") { }
+                field("Sec. Min. Capacidad Jueves"; Rec."Sec. Min. Capacidad Jueves") { }
+                field("Sec. Min. Capacidad Viernes"; Rec."Sec. Min. Capacidad Viernes") { }
+                field("Sec. Min. Capacidad Sabado"; Rec."Sec. Min. Capacidad Sabado") { }
+                field("Sec. Min. Capacidad Domingo"; Rec."Sec. Min. Capacidad Domingo") { }
             }
         }
     }

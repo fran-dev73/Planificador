@@ -1,10 +1,14 @@
-namespace ProyectoVictor.MPS;
+namespace AntonioNadal.Planificador;
 
-page 52003 "PVR Plan Semanal"
+/// <summary>
+/// Plan semanal del MPS por producto y semana. Desde aquí se recalcula, se cancela o restaura la
+/// propuesta de una semana y se abre el MRP.
+/// </summary>
+page 52003 "PLN Plan Semanal"
 {
     Caption = 'Plan semanal MPS';
     PageType = List;
-    SourceTable = "PVR Plan Semanal";
+    SourceTable = "PLN Plan Semanal";
     ApplicationArea = All;
     UsageCategory = Lists;
     Editable = false;
@@ -15,23 +19,23 @@ page 52003 "PVR Plan Semanal"
         {
             repeater(Weeks)
             {
-                field("Item No."; Rec."Item No.") { }
-                field(Year; Rec.Year) { }
-                field("Week No."; Rec."Week No.") { }
-                field("Week Start Date"; Rec."Week Start Date") { }
-                field(Season; Rec.Season) { }
-                field(Forecast; Rec.Forecast) { }
-                field("Projected Start Stock"; Rec."Projected Start Stock") { }
-                field("Proposed Qty."; Rec."Proposed Qty.") { }
-                field("Imputed Qty."; Rec."Imputed Qty.") { }
-                field("Effective Qty."; Rec."Effective Qty.") { }
-                field("Proposal Cancelled"; Rec."Proposal Cancelled") { }
-                field("Imputed Cancels Previous"; Rec."Imputed Cancels Previous") { }
-                field("Make-to-Order"; Rec."Make-to-Order") { }
-                field("Fixed Stock"; Rec."Fixed Stock") { }
-                field(Purchased; Rec.Purchased) { }
-                field("Minimum Lot"; Rec."Minimum Lot") { }
-                field("Last Calculated"; Rec."Last Calculated") { }
+                field("No. Producto"; Rec."No. Producto") { }
+                field("Anio"; Rec."Anio") { }
+                field("Semana"; Rec."Semana") { }
+                field("Lunes Semana"; Rec."Lunes Semana") { }
+                field("Temporada"; Rec."Temporada") { }
+                field("Prevision"; Rec."Prevision") { }
+                field("Stock Proyectado Inicio"; Rec."Stock Proyectado Inicio") { }
+                field("Fab. Propuesta"; Rec."Fab. Propuesta") { }
+                field("Fab. Imputada"; Rec."Fab. Imputada") { }
+                field("Fab. Efectiva"; Rec."Fab. Efectiva") { }
+                field("Propuesta Cancelada"; Rec."Propuesta Cancelada") { }
+                field("FI Cancela Anteriores"; Rec."FI Cancela Anteriores") { }
+                field("Bajo Pedido"; Rec."Bajo Pedido") { }
+                field("Stock Fijo"; Rec."Stock Fijo") { }
+                field("Se Compra"; Rec."Se Compra") { }
+                field("Lote Minimo"; Rec."Lote Minimo") { }
+                field("Calculado El"; Rec."Calculado El") { }
             }
         }
     }
@@ -48,7 +52,7 @@ page 52003 "PVR Plan Semanal"
 
                 trigger OnAction()
                 var
-                    MPSPlanMgt: Codeunit "PVR Gestion Plan MPS";
+                    MPSPlanMgt: Codeunit "PLN Gestion Plan MPS";
                 begin
                     MPSPlanMgt.RecalculateAll();
                 end;
@@ -61,23 +65,17 @@ page 52003 "PVR Plan Semanal"
 
                 trigger OnAction()
                 var
-                    MPSPlanMgt: Codeunit "PVR Gestion Plan MPS";
+                    MPSPlanMgt: Codeunit "PLN Gestion Plan MPS";
                 begin
-                    MPSPlanMgt.RecalculateItem(Rec."Item No.");
+                    MPSPlanMgt.RecalculateItem(Rec."No. Producto");
                 end;
             }
-            action(GenerateComponentForecast)
+            action(MaterialNeeds)
             {
-                Caption = 'Generar previsión de componentes';
-                ToolTip = 'Vuelve a escribir la previsión de componentes MPS a partir de la propuesta actual, para que la hoja de planificación calcule las necesidades de material.';
-                Image = Forecast;
-
-                trigger OnAction()
-                var
-                    MPSComponentForecast: Codeunit "PVR Prevision Componentes MPS";
-                begin
-                    MPSComponentForecast.Generate();
-                end;
+                Caption = 'Necesidades de material';
+                ToolTip = 'Abre el MRP: las necesidades de material por componente y semana que salen de este plan.';
+                Image = ItemAvailability;
+                RunObject = page "PLN Necesidades Material";
             }
             action(ToggleCancelled)
             {
@@ -87,7 +85,7 @@ page 52003 "PVR Plan Semanal"
 
                 trigger OnAction()
                 var
-                    MPSPlanMgt: Codeunit "PVR Gestion Plan MPS";
+                    MPSPlanMgt: Codeunit "PLN Gestion Plan MPS";
                 begin
                     MPSPlanMgt.ToggleProposalCancelled(Rec);
                 end;
@@ -98,7 +96,7 @@ page 52003 "PVR Plan Semanal"
             actionref(RecalculateAll_Promoted; RecalculateAll) { }
             actionref(RecalculateItem_Promoted; RecalculateItem) { }
             actionref(ToggleCancelled_Promoted; ToggleCancelled) { }
-            actionref(GenerateComponentForecast_Promoted; GenerateComponentForecast) { }
+            actionref(MaterialNeeds_Promoted; MaterialNeeds) { }
         }
     }
 }

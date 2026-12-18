@@ -1,43 +1,58 @@
-namespace ProyectoVictor.MPS;
+namespace AntonioNadal.Planificador;
 
 using Microsoft.Inventory.Item;
 
-pageextension 52000 "PVR Ficha Producto MPS" extends "Item Card"
+/// <summary>
+/// Campos del planificador en la ficha del producto.
+/// </summary>
+pageextension 52000 "PLN Ficha Producto MPS" extends "Item Card"
 {
     layout
     {
         addafter(Planning)
         {
-            group("PVR MPS")
+            group("PLN MPS")
             {
                 Caption = 'MPS';
 
-                field("PVR Include in MPS"; Rec."PVR Include in MPS")
+                field("PLN Excluir MPS"; Rec."PLN Excluir MPS")
                 {
                     ApplicationArea = All;
                 }
-                field("PVR Format Code"; Rec."PVR Format Code")
+                field("PLN Cod. Formato"; Rec."PLN Cod. Formato")
                 {
                     ApplicationArea = All;
                 }
-                field("PVR Accion Bajo Pedido"; Rec."PVR Accion Bajo Pedido")
+                field("PLN Atributo Envase"; Rec."PLN Atributo Envase")
                 {
                     ApplicationArea = All;
                 }
-                field("PVR Fixed Stock"; Rec."PVR Fixed Stock")
+                field("PLN Accion Bajo Pedido"; Rec."PLN Accion Bajo Pedido")
                 {
                     ApplicationArea = All;
                 }
-                field("PVR Fixed Stock Min. Pallets"; Rec."PVR Fixed Stock Min. Pallets")
-                {
-                    ApplicationArea = All;
-                    Editable = Rec."PVR Fixed Stock";
-                }
-                field("PVR Fixed Stock Prod. Pallets"; Rec."PVR Fixed Stock Prod. Pallets")
-                {
-                    ApplicationArea = All;
-                    Editable = Rec."PVR Fixed Stock";
-                }
+            }
+        }
+    }
+
+    actions
+    {
+        addlast(processing)
+        {
+            action("PLN Asignar Formato")
+            {
+                ApplicationArea = All;
+                Caption = 'Asignar formato';
+                ToolTip = 'Calcula el formato del producto a partir de los atributos de la botella y la caja de su L.M. de ensamblado.';
+                Image = BOM;
+
+                trigger OnAction()
+                var
+                    Formato: Record "PLN Formato";
+                begin
+                    Formato.AsignarFormatos(Rec."No.", false);
+                    CurrPage.Update(false);
+                end;
             }
         }
     }

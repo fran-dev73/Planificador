@@ -1,22 +1,26 @@
-namespace ProyectoVictor.MPS;
+namespace AntonioNadal.Planificador;
 
-table 52002 "PVR Semana Temporada"
+/// <summary>
+/// Semanas del año que son de temporada alta (las demás son baja). El MPS usa la temporada para
+/// elegir las semanas de seguridad y cobertura del formato.
+/// </summary>
+table 52002 "PLN Semana Temporada"
 {
     Caption = 'Temporada por semana';
     DataClassification = CustomerContent;
-    LookupPageId = "PVR Semanas Temporada";
-    DrillDownPageId = "PVR Semanas Temporada";
+    LookupPageId = "PLN Semanas Temporada";
+    DrillDownPageId = "PLN Semanas Temporada";
 
     fields
     {
-        field(1; "Week No."; Integer)
+        field(1; "Semana"; Integer)
         {
             Caption = 'Semana';
             ToolTip = 'Especifica el número de semana ISO. El calendario vale para todos los años.';
             MinValue = 1;
             MaxValue = 53;
         }
-        field(2; Season; Enum "PVR Temporada")
+        field(2; "Temporada"; Enum "PLN Temporada")
         {
             Caption = 'Temporada';
             ToolTip = 'Especifica si la semana es de temporada alta o baja. Las semanas que no están en la lista son de temporada baja.';
@@ -25,7 +29,7 @@ table 52002 "PVR Semana Temporada"
 
     keys
     {
-        key(PK; "Week No.")
+        key(PK; "Semana")
         {
             Clustered = true;
         }
