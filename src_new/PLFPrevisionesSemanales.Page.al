@@ -1,0 +1,78 @@
+namespace AntonioNadal.PlanificadorFabrica;
+
+/// <summary>
+/// Consulta de la previsión de venta por producto y semana que calcula el motor de previsión.
+/// </summary>
+page 53003 "PLF Previsiones Semanales"
+{
+    Caption = 'Previsiones semanales';
+    PageType = List;
+    SourceTable = "PLF Prevision Semanal";
+    ApplicationArea = All;
+    UsageCategory = Lists;
+    Editable = false;
+
+    layout
+    {
+        area(Content)
+        {
+            repeater(Lineas)
+            {
+                field("No. Producto"; Rec."No. Producto") { }
+                field("Descripcion Producto"; Rec."Descripcion Producto") { }
+                field("Lunes"; Rec."Lunes") { }
+                field("Base Propia"; Rec."Base Propia") { }
+                field("Base DT"; Rec."Base DT") { }
+                field("Prevision Propia"; Rec."Prevision Propia") { }
+                field("Prevision DT"; Rec."Prevision DT") { }
+                field("Prevision"; Rec."Prevision") { }
+                field("Tiene Ajuste"; Rec."Tiene Ajuste") { }
+            }
+        }
+    }
+
+    actions
+    {
+        area(Processing)
+        {
+            action(RecalcularPrevision)
+            {
+                Caption = 'Recalcular previsión';
+                ToolTip = 'Recalcula la previsión de todos los productos del plan con las ventas hasta la semana pasada y los ajustes vigentes.';
+                Image = Calculate;
+
+                trigger OnAction()
+                var
+                    MotorPrevision: Codeunit "PLF Motor Prevision";
+                    Mensaje: Text;
+                begin
+                    Mensaje := MotorPrevision.RecalcularConfirmando();
+                    if Mensaje <> '' then
+                        Message(Mensaje);
+                    CurrPage.Update(false);
+                end;
+            }
+            action(ImportarSalidasDT)
+            {
+                Caption = 'Importar ventas de la distribuidora';
+                ToolTip = 'Importa del Excel de la distribuidora su venta por producto y semana. Sustituye las semanas que trae el fichero.';
+                Image = ImportExcel;
+
+                trigger OnAction()
+                var
+                    MotorPrevision: Codeunit "PLF Motor Prevision";
+                begin
+                    MotorPrevision.ImportarSalidasDT();
+                end;
+            }
+        }
+        area(Promoted)
+        {
+            group(Category_Process)
+            {
+                actionref(RecalcularPrevision_Promoted; RecalcularPrevision) { }
+                actionref(ImportarSalidasDT_Promoted; ImportarSalidasDT) { }
+            }
+        }
+    }
+}

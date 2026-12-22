@@ -1,6 +1,6 @@
 {
-  "id": "6e7d4ffe-81db-4eff-a4ef-3cad440343d5",
-  "name": "Planificador",
+  "id": "b22e4950-92b2-4649-a984-df1af459bea4",
+  "name": "Planificador de Fábrica",
   "publisher": "Hierbas Tunel",
   "version": "1.0.0.0",
   "brief": "",
@@ -23,8 +23,8 @@
   "application": "28.5.0.0",
   "idRanges": [
     {
-      "from": 52000,
-      "to": 52999
+      "from": 53000,
+      "to": 53999
     }
   ],
   "contextSensitiveHelpUrl": "https://www.tunel.com/",
