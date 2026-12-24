@@ -1,6 +1,7 @@
 namespace AntonioNadal.PlanificadorFabrica;
 
 using Microsoft.Inventory.Item;
+using Microsoft.Inventory.Item.Catalog;
 using System.IO;
 using System.Utilities;
 
@@ -33,6 +34,7 @@ codeunit 53001 "PLF Motor Prevision"
         TempHistoria: Record "PLF Prevision Semanal" temporary;
         TempAjuste: Record "PLF Ajuste Prevision" temporary;
         Calendario: Codeunit "PLF Calendario";
+        LectorExcel: Codeunit "PLF Lector Excel";
         // Semana del año móvil (1..52) que da el peso a cada semana de los años previstos; 0 = peso medio.
         IndiceVentana: Dictionary of [Date, Integer];
         LunesHoy: Date;
@@ -54,24 +56,21 @@ codeunit 53001 "PLF Motor Prevision"
         DenMezcla: array[2, 4] of Decimal;
         SinHorizonteErr: Label 'No hay semanas que prever. Revise las semanas a planificar en la configuración del planificador de fábrica.';
         SeleccionarFicheroLbl: Label 'Seleccione el fichero Excel de la distribuidora';
-        FiltroExcelTok: Label 'Excel (*.xlsx)|*.xlsx', Locked = true;
         HojaSalidasTok: Label 'Historico de salidas', Locked = true;
         HojaSalidasAliasTok: Label 'HistoricoSalidas', Locked = true;
-        HojaEstadoTok: Label 'EstadoProductos', Locked = true;
         ColSemanaTok: Label 'CalendarYearWeek', Locked = true;
         ColProductoTok: Label 'Cod_prod_AND', Locked = true;
         ColSalidasTok: Label 'Salidas_DT', Locked = true;
-        ColCodProductoTok: Label 'CodProdAND', Locked = true;
-        ColCodDTTok: Label 'CodProdDT', Locked = true;
-        ColEstadoTok: Label 'EstadoDT', Locked = true;
-        EstadoAltaTok: Label 'alta', Locked = true;
-        HojaNoEncontradaErr: Label 'El fichero no tiene la hoja «%1».', Comment = '%1 = nombre de la hoja';
-        ColumnaNoEncontradaErr: Label 'La hoja «%1» no tiene la columna «%2».', Comment = '%1 = hoja, %2 = columna';
         SemanaInvalidaErr: Label 'Fila %1: la semana «%2» no es válida (AAAA-S). No se ha importado nada.', Comment = '%1 = fila, %2 = texto de la semana';
         CantidadInvalidaErr: Label 'Fila %1: la cantidad «%2» no es un número. No se ha importado nada.', Comment = '%1 = fila, %2 = texto de la cantidad';
         FilaRepetidaErr: Label 'Fila %1: el producto %2 en la semana %3 está repetido. No se ha importado nada.', Comment = '%1 = fila, %2 = producto, %3 = semana';
         SalidasImportadasMsg: Label 'Ventas de la distribuidora importadas: %1 filas. Filas de productos que no existen en BC: %2. Filas sin producto: %3. Filas de la semana en curso o futuras, no importadas: %4.\Recalcule la previsión para tenerlas en cuenta.', Comment = '%1 = filas importadas, %2 = filas de productos desconocidos, %3 = filas sin producto, %4 = filas omitidas';
-        EstadoImportadoMsg: Label 'Estados de la distribuidora importados: %1 productos. Productos que no existen en BC: %2.\Recalcule la previsión para tenerlos en cuenta.', Comment = '%1 = productos importados, %2 = productos desconocidos';
+        HojaStockTok: Label 'Paletizados_StockProdAcab', Locked = true;
+        ColRefProductoTok: Label 'RefProdAcabadoAND', Locked = true;
+        ColStockDTTok: Label 'InventarioBotellas DT', Locked = true;
+        StockImportadoMsg: Label 'Stock de la distribuidora importado: %1 productos. Productos que no existen en BC: %2. Productos sin dato de stock, que no cambian: %3.\Recalcule el plan para tenerlo en cuenta.', Comment = '%1 = productos importados, %2 = productos desconocidos, %3 = productos con la celda vacía';
+        SinStockDTMsg: Label 'Ningún producto tiene stock de la distribuidora importado.';
+        FicheroStockDTTok: Label 'StockDistribuidora.xlsx', Locked = true;
 
     #region Recálculo
 
@@ -85,15 +84,21 @@ codeunit 53001 "PLF Motor Prevision"
         PrevisionSemanal: Record "PLF Prevision Semanal";
         TempSemana: Record "PLF Plan Semanal" temporary;
         CalculoPlan: Codeunit "PLF Calculo Plan";
+        Progreso: Codeunit "PLF Progreso";
+        TituloProgresoTxt: Label 'Recalculando la previsión';
+        PasoHistoriaTxt: Label 'Leyendo las ventas de BC y de la distribuidora';
+        PasoProductosTxt: Label 'Calculando la previsión de cada producto';
     begin
         Configuracion.LeerConfiguracion();
-        CalculoPlan.ConstruirHorizontePrevision(TempSemana);
+        CalculoPlan.ConstruirHorizonte(TempSemana);
         if TempSemana.IsEmpty() then
             Error(SinHorizonteErr);
         LunesHoy := Calendario.LunesSemana(WorkDate());
         InicioHistoria := LunesHoy - 7 * Configuracion."Semanas Historia";
         PesoMezcla := Acotar(Configuracion."Peso Perfil Grupo", 0, 1);
 
+        Progreso.Abrir(TituloProgresoTxt);
+        Progreso.Paso(PasoHistoriaTxt, 0);
         CargarHistoria();
         PrepararVentana(TempSemana);
         CargarAjustes();
@@ -102,10 +107,13 @@ codeunit 53001 "PLF Motor Prevision"
             PrevisionSemanal.DeleteAll();
         Producto.PLFFiltrarUniverso();
         Producto.SetLoadFields("No.", "Tipo Familia");
+        Progreso.Paso(PasoProductosTxt, Producto.Count());
         if Producto.FindSet() then
             repeat
-                CalcularProducto(Producto."No.", Producto."Tipo Familia", TempSemana);
+                CalcularProducto(Producto."No.", Producto."Tipo Familia", Producto.PLFDeAltaEnDT(Configuracion."Cliente DT"), TempSemana);
+                Progreso.Avanzar();
             until Producto.Next() = 0;
+        Progreso.Cerrar();
 
         Configuracion.Get();
         Configuracion."Prevision Calculada El" := CurrentDateTime();
@@ -273,14 +281,11 @@ codeunit 53001 "PLF Motor Prevision"
     /// Escribe la previsión del producto en cada semana del horizonte: base de cada lado, ajuste
     /// vigente y suma. El lado de la distribuidora es 0 si el producto no está de alta en ella.
     /// </summary>
-    local procedure CalcularProducto(NoProducto: Code[20]; Familia: Code[20]; var TempSemana: Record "PLF Plan Semanal" temporary)
+    local procedure CalcularProducto(NoProducto: Code[20]; Familia: Code[20]; DeAltaDT: Boolean; var TempSemana: Record "PLF Plan Semanal" temporary)
     var
-        CorrespondenciaDT: Record "PLF Correspondencia DT";
         PrevisionSemanal: Record "PLF Prevision Semanal";
-        DeAltaDT: Boolean;
         Ajustada: Boolean;
     begin
-        DeAltaDT := CorrespondenciaDT.DeAltaEnDT(NoProducto);
         PrepararLado(1, NoProducto);
         if DeAltaDT then
             PrepararLado(2, NoProducto);
@@ -530,19 +535,19 @@ codeunit 53001 "PLF Motor Prevision"
         Omitidas: Integer;
         ExisteProducto: Boolean;
     begin
-        if not AbrirHoja(TempExcel, HojaSalidasTok, HojaSalidasAliasTok) then
+        if not LectorExcel.AbrirHoja(TempExcel, SeleccionarFicheroLbl, HojaSalidasTok, HojaSalidasAliasTok) then
             exit;
-        ColSemana := BuscarColumna(TempExcel, HojaSalidasTok, ColSemanaTok);
-        ColProducto := BuscarColumna(TempExcel, HojaSalidasTok, ColProductoTok);
-        ColCantidad := BuscarColumna(TempExcel, HojaSalidasTok, ColSalidasTok);
+        ColSemana := LectorExcel.BuscarColumna(TempExcel, HojaSalidasTok, 1, ColSemanaTok);
+        ColProducto := LectorExcel.BuscarColumna(TempExcel, HojaSalidasTok, 1, ColProductoTok);
+        ColCantidad := LectorExcel.BuscarColumna(TempExcel, HojaSalidasTok, 1, ColSalidasTok);
         LunesHoy := Calendario.LunesSemana(WorkDate());
         Desde := 0D;
         Hasta := 0D;
 
         // Cada fila del Excel se guarda por el primer día de su semana: así se detectan las repetidas.
-        for Fila := 2 to UltimaFila(TempExcel) do begin
-            CodProducto := CopyStr(ValorCelda(TempExcel, Fila, ColProducto), 1, MaxStrLen(CodProducto));
-            SemanaTexto := ValorCelda(TempExcel, Fila, ColSemana);
+        for Fila := 2 to LectorExcel.UltimaFila(TempExcel) do begin
+            CodProducto := CopyStr(LectorExcel.ValorCelda(TempExcel, Fila, ColProducto), 1, MaxStrLen(CodProducto));
+            SemanaTexto := LectorExcel.ValorCelda(TempExcel, Fila, ColSemana);
             if CodProducto = '' then begin
                 if SemanaTexto <> '' then
                     SinProducto += 1;
@@ -554,7 +559,7 @@ codeunit 53001 "PLF Motor Prevision"
                 TempLeida.Init();
                 TempLeida."No. Producto" := CodProducto;
                 TempLeida.Lunes := PrimerDia;
-                TempLeida.Cantidad := LeerCantidad(ValorCelda(TempExcel, Fila, ColCantidad), Fila);
+                TempLeida.Cantidad := LeerCantidad(LectorExcel.ValorCelda(TempExcel, Fila, ColCantidad), Fila);
                 TempLeida.Insert();
                 if (Desde = 0D) or (PrimerDia < Desde) then
                     Desde := PrimerDia;
@@ -593,39 +598,92 @@ codeunit 53001 "PLF Motor Prevision"
     end;
 
     /// <summary>
-    /// Pide el Excel de productos de la distribuidora (hoja «EstadoProductos», columnas CodProdAND,
-    /// CodProdDT y EstadoDT) y guarda en PLF Correspondencia DT su código y si están de alta. Añade o
-    /// actualiza; no borra los productos que no vienen en el fichero.
+    /// Abre las referencias de producto del cliente distribuidora: con ellas se sabe qué productos
+    /// vende la distribuidora y con qué código, y si están de alta (fechas inicial y final). Se
+    /// mantienen en BC, no se importan.
     /// </summary>
-    procedure ImportarEstadoDT()
+    procedure AbrirProductosDT()
+    var
+        ReferenciaDT: Record "Item Reference";
+    begin
+        Configuracion.LeerConfiguracion();
+        Configuracion.TestField("Cliente DT");
+        ReferenciaDT.SetRange("Reference Type", ReferenciaDT."Reference Type"::Customer);
+        ReferenciaDT.SetRange("Reference Type No.", Configuracion."Cliente DT");
+        Page.Run(Page::"Item Reference Entries", ReferenciaDT);
+    end;
+
+    /// <summary>
+    /// Pide el Excel de stock de la distribuidora (hoja «Paletizados_StockProdAcab», columnas
+    /// RefProdAcabadoAND e «InventarioBotellas DT») y guarda en cada producto su stock en la
+    /// distribuidora y el día de la importación. Una celda vacía no cambia nada (0 sí: se agotó); los
+    /// productos que no vienen en el fichero tampoco cambian.
+    /// </summary>
+    procedure ImportarStockDT()
     var
         TempExcel: Record "Excel Buffer" temporary;
-        CorrespondenciaDT: Record "PLF Correspondencia DT";
         Producto: Record Item;
         CodProducto: Code[20];
+        ValorStock: Text;
         ColProducto: Integer;
-        ColCodDT: Integer;
-        ColEstado: Integer;
+        ColStock: Integer;
         Fila: Integer;
         Importados: Integer;
         Desconocidos: Integer;
+        SinDato: Integer;
     begin
-        if not AbrirHoja(TempExcel, HojaEstadoTok, HojaEstadoTok) then
+        if not LectorExcel.AbrirHoja(TempExcel, SeleccionarFicheroLbl, HojaStockTok, HojaStockTok) then
             exit;
-        ColProducto := BuscarColumna(TempExcel, HojaEstadoTok, ColCodProductoTok);
-        ColCodDT := BuscarColumna(TempExcel, HojaEstadoTok, ColCodDTTok);
-        ColEstado := BuscarColumna(TempExcel, HojaEstadoTok, ColEstadoTok);
-        Producto.SetLoadFields("No.");
-        for Fila := 2 to UltimaFila(TempExcel) do begin
-            CodProducto := CopyStr(ValorCelda(TempExcel, Fila, ColProducto), 1, MaxStrLen(CodProducto));
+        ColProducto := LectorExcel.BuscarColumna(TempExcel, HojaStockTok, 1, ColRefProductoTok);
+        ColStock := LectorExcel.BuscarColumna(TempExcel, HojaStockTok, 1, ColStockDTTok);
+        for Fila := 2 to LectorExcel.UltimaFila(TempExcel) do begin
+            CodProducto := CopyStr(LectorExcel.ValorCelda(TempExcel, Fila, ColProducto), 1, MaxStrLen(CodProducto));
+            ValorStock := LectorExcel.ValorCelda(TempExcel, Fila, ColStock);
             if CodProducto <> '' then
-                if Producto.Get(CodProducto) then begin
-                    CorrespondenciaDT.Actualizar(CodProducto, ValorCelda(TempExcel, Fila, ColCodDT), ValorCelda(TempExcel, Fila, ColEstado).ToLower() = EstadoAltaTok);
-                    Importados += 1;
-                end else
-                    Desconocidos += 1;
+                case true of
+                    ValorStock = '':
+                        SinDato += 1;
+                    not Producto.Get(CodProducto):
+                        Desconocidos += 1;
+                    else begin
+                        Producto."PLF Stock DT" := LeerCantidad(ValorStock, Fila);
+                        Producto."PLF Fecha Stock DT" := Today();
+                        Producto.Modify();
+                        Importados += 1;
+                    end;
+                end;
         end;
-        Message(EstadoImportadoMsg, Importados, Desconocidos);
+        Message(StockImportadoMsg, Importados, Desconocidos, SinDato);
+    end;
+
+    /// <summary>
+    /// Descarga en el mismo formato que lee ImportarStockDT el stock de la distribuidora de los
+    /// productos que lo tienen importado.
+    /// </summary>
+    procedure ExportarStockDT()
+    var
+        TempExcel: Record "Excel Buffer" temporary;
+        Producto: Record Item;
+    begin
+        Producto.SetFilter("PLF Fecha Stock DT", '<>%1', 0D);
+        Producto.SetLoadFields("No.", "PLF Stock DT");
+        if not Producto.FindSet() then begin
+            Message(SinStockDTMsg);
+            exit;
+        end;
+        TempExcel.NewRow();
+        TempExcel.AddColumn(ColRefProductoTok, false, '', true, false, false, '', TempExcel."Cell Type"::Text);
+        TempExcel.AddColumn(ColStockDTTok, false, '', true, false, false, '', TempExcel."Cell Type"::Text);
+        repeat
+            TempExcel.NewRow();
+            TempExcel.AddColumn(Producto."No.", false, '', false, false, false, '', TempExcel."Cell Type"::Text);
+            TempExcel.AddColumn(Producto."PLF Stock DT", false, '', false, false, false, '', TempExcel."Cell Type"::Number);
+        until Producto.Next() = 0;
+        TempExcel.CreateNewBook(HojaStockTok);
+        TempExcel.WriteSheet(HojaStockTok, CompanyName(), UserId());
+        TempExcel.CloseBook();
+        TempExcel.SetFriendlyFilename(FicheroStockDTTok);
+        TempExcel.OpenExcel();
     end;
 
     /// <summary>
@@ -668,62 +726,6 @@ codeunit 53001 "PLF Motor Prevision"
         if Cantidad < 0 then
             exit(0);
         exit(Cantidad);
-    end;
-
-    /// <summary>
-    /// Pide el fichero y lee la hoja (o la de su otro nombre). Falso si se cancela.
-    /// </summary>
-    local procedure AbrirHoja(var TempExcel: Record "Excel Buffer" temporary; NombreHoja: Text; OtroNombre: Text): Boolean
-    var
-        Fichero: Codeunit "Temp Blob";
-        FicheroEntrada: InStream;
-        CopiaSalida: OutStream;
-        NombreFichero: Text;
-    begin
-        if not UploadIntoStream(SeleccionarFicheroLbl, '', FiltroExcelTok, NombreFichero, FicheroEntrada) then
-            exit(false);
-        Fichero.CreateOutStream(CopiaSalida);
-        CopyStream(CopiaSalida, FicheroEntrada);
-        if not IntentarAbrirHoja(TempExcel, Fichero, NombreHoja) then
-            if (OtroNombre = NombreHoja) or not IntentarAbrirHoja(TempExcel, Fichero, OtroNombre) then
-                Error(HojaNoEncontradaErr, NombreHoja);
-        TempExcel.ReadSheet();
-        exit(true);
-    end;
-
-    [TryFunction]
-    local procedure IntentarAbrirHoja(var TempExcel: Record "Excel Buffer" temporary; var Fichero: Codeunit "Temp Blob"; NombreHoja: Text)
-    var
-        HojaEntrada: InStream;
-    begin
-        Fichero.CreateInStream(HojaEntrada);
-        TempExcel.OpenBookStream(HojaEntrada, NombreHoja);
-    end;
-
-    local procedure BuscarColumna(var TempExcel: Record "Excel Buffer" temporary; NombreHoja: Text; NombreColumna: Text): Integer
-    begin
-        TempExcel.Reset();
-        TempExcel.SetRange("Row No.", 1);
-        if TempExcel.FindSet() then
-            repeat
-                if TempExcel."Cell Value as Text".Trim().ToLower() = NombreColumna.ToLower() then
-                    exit(TempExcel."Column No.");
-            until TempExcel.Next() = 0;
-        Error(ColumnaNoEncontradaErr, NombreHoja, NombreColumna);
-    end;
-
-    local procedure UltimaFila(var TempExcel: Record "Excel Buffer" temporary): Integer
-    begin
-        TempExcel.Reset();
-        if TempExcel.FindLast() then
-            exit(TempExcel."Row No.");
-    end;
-
-    local procedure ValorCelda(var TempExcel: Record "Excel Buffer" temporary; Fila: Integer; Columna: Integer): Text
-    begin
-        if TempExcel.Get(Fila, Columna) then
-            exit(TempExcel."Cell Value as Text".Trim());
-        exit('');
     end;
 
     #endregion

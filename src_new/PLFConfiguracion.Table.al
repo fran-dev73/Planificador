@@ -1,7 +1,7 @@
 namespace AntonioNadal.PlanificadorFabrica;
 
 using Microsoft.Inventory.Location;
-using Microsoft.Projects.Resources.Resource;
+using Microsoft.Inventory.Requisition;
 using Microsoft.Sales.Customer;
 
 /// <summary>
@@ -36,7 +36,7 @@ table 53000 "PLF Configuracion"
         field(12; "Cliente DT"; Code[20])
         {
             Caption = 'Cliente distribuidora';
-            ToolTip = 'Especifica el cliente con que se factura a la distribuidora. Sus ventas no cuentan como venta propia: la venta de la distribuidora sale de su Excel de salidas.';
+            ToolTip = 'Especifica el cliente con que se factura a la distribuidora. Sus ventas no cuentan como venta propia: la venta de la distribuidora sale de su Excel de salidas. Sus referencias de producto (tipo cliente) son el código de cada producto en la distribuidora; un producto está de alta en ella si tiene una referencia vigente (sin fecha final pasada).';
             TableRelation = Customer;
         }
         field(13; "Recalcular Al Cambiar"; Boolean)
@@ -127,12 +127,6 @@ table 53000 "PLF Configuracion"
             MinValue = 0;
             InitValue = 1;
         }
-        field(40; "Grupo Recursos Lineas"; Code[20])
-        {
-            Caption = 'Grupo de recursos de las líneas';
-            ToolTip = 'Especifica el grupo de recursos cuyas máquinas son las líneas de embotellado. La capacidad de cada línea y día es la capacidad del recurso; el código del recurso no puede tener más de 3 caracteres.';
-            TableRelation = "Resource Group";
-        }
         field(41; "Semanas Ventana"; Integer)
         {
             Caption = 'Semanas que se ordenan';
@@ -176,6 +170,46 @@ table 53000 "PLF Configuracion"
             Caption = 'Permitir partir un bloque de formato';
             ToolTip = 'Especifica si una fabricación puede meterse en un día de la línea entre fabricaciones de otro formato, pagando un cambio de formato más.';
             InitValue = true;
+        }
+        field(47; "Dias Agrupar Elaboracion"; Integer)
+        {
+            Caption = 'Días que se juntan en una elaboración';
+            ToolTip = 'Especifica cuántos días de necesidad de un granel se juntan en una misma elaboración, contados desde el primero. El valor por defecto es 7.';
+            MinValue = 0;
+            MaxValue = 90;
+            InitValue = 7;
+        }
+        field(48; "Dias Antelacion Elaboracion"; Integer)
+        {
+            Caption = 'Días de antelación de una elaboración';
+            ToolTip = 'Especifica cuántos días antes de necesitarlo hay que empezar a elaborar un granel que no tiene plazo de entrega (Lead Time Calculation) en su ficha de almacén ni en su ficha. El valor por defecto es 1.';
+            MinValue = 0;
+            InitValue = 1;
+        }
+        field(40; "Semanas Insumos"; Integer)
+        {
+            Caption = 'Semanas del cálculo de insumos';
+            ToolTip = 'Especifica cuántas semanas desde la actual trata la pestaña Insumos (necesidades y propuesta de compra). Cuantas menos semanas, más rápido es el cálculo. Con 0, todas las semanas a planificar.';
+            MinValue = 0;
+            MaxValue = 104;
+        }
+        field(49; "Plantilla Hoja Demanda"; Code[10])
+        {
+            Caption = 'Plantilla de la hoja de demanda';
+            ToolTip = 'Especifica la plantilla de hoja de demanda donde el planificador deja la propuesta de compra de insumos. Desde la hoja, «Realizar mensajes de acción» crea los pedidos de compra.';
+            TableRelation = "Req. Wksh. Template" where(Type = const("Req."), Recurring = const(false));
+
+            trigger OnValidate()
+            begin
+                if "Plantilla Hoja Demanda" <> xRec."Plantilla Hoja Demanda" then
+                    "Seccion Hoja Demanda" := '';
+            end;
+        }
+        field(39; "Seccion Hoja Demanda"; Code[10])
+        {
+            Caption = 'Sección de la hoja de demanda';
+            ToolTip = 'Especifica la sección de la hoja de demanda donde el planificador deja la propuesta de compra. Cada propuesta sustituye lo que haya en la sección: use una sección solo para el planificador.';
+            TableRelation = "Requisition Wksh. Name".Name where("Worksheet Template Name" = field("Plantilla Hoja Demanda"));
         }
         field(50; "Peso Falta Pedido"; Decimal)
         {
@@ -257,6 +291,67 @@ table 53000 "PLF Configuracion"
             MinValue = 0;
             InitValue = 30;
         }
+        field(60; "Min. Lunes"; Integer)
+        {
+            Caption = 'Minutos de línea los lunes';
+            ToolTip = 'Especifica los minutos que trabaja cada línea de embotellado los lunes laborables, antes de aplicar el % de la capacidad que se fabrica. Con 0, ese día no se fabrica salvo que el calendario lo marque como laborable para esa fecha: entonces cuenta la media de lunes a viernes. El valor por defecto es 480.';
+            MinValue = 0;
+            MaxValue = 1440;
+            InitValue = 480;
+        }
+        field(61; "Min. Martes"; Integer)
+        {
+            Caption = 'Minutos de línea los martes';
+            ToolTip = 'Especifica los minutos que trabaja cada línea de embotellado los martes laborables, antes de aplicar el % de la capacidad que se fabrica. Con 0, ese día no se fabrica salvo que el calendario lo marque como laborable para esa fecha: entonces cuenta la media de lunes a viernes. El valor por defecto es 480.';
+            MinValue = 0;
+            MaxValue = 1440;
+            InitValue = 480;
+        }
+        field(62; "Min. Miercoles"; Integer)
+        {
+            Caption = 'Minutos de línea los miércoles';
+            ToolTip = 'Especifica los minutos que trabaja cada línea de embotellado los miércoles laborables, antes de aplicar el % de la capacidad que se fabrica. Con 0, ese día no se fabrica salvo que el calendario lo marque como laborable para esa fecha: entonces cuenta la media de lunes a viernes. El valor por defecto es 480.';
+            MinValue = 0;
+            MaxValue = 1440;
+            InitValue = 480;
+        }
+        field(63; "Min. Jueves"; Integer)
+        {
+            Caption = 'Minutos de línea los jueves';
+            ToolTip = 'Especifica los minutos que trabaja cada línea de embotellado los jueves laborables, antes de aplicar el % de la capacidad que se fabrica. Con 0, ese día no se fabrica salvo que el calendario lo marque como laborable para esa fecha: entonces cuenta la media de lunes a viernes. El valor por defecto es 480.';
+            MinValue = 0;
+            MaxValue = 1440;
+            InitValue = 480;
+        }
+        field(64; "Min. Viernes"; Integer)
+        {
+            Caption = 'Minutos de línea los viernes';
+            ToolTip = 'Especifica los minutos que trabaja cada línea de embotellado los viernes laborables, antes de aplicar el % de la capacidad que se fabrica. Con 0, ese día no se fabrica salvo que el calendario lo marque como laborable para esa fecha: entonces cuenta la media de lunes a viernes. El valor por defecto es 480.';
+            MinValue = 0;
+            MaxValue = 1440;
+            InitValue = 480;
+        }
+        field(65; "Min. Sabado"; Integer)
+        {
+            Caption = 'Minutos de línea los sábados';
+            ToolTip = 'Especifica los minutos que trabaja cada línea de embotellado los sábados laborables, antes de aplicar el % de la capacidad que se fabrica. Con 0, ese día no se fabrica salvo que el calendario lo marque como laborable para esa fecha: entonces cuenta la media de lunes a viernes. El valor por defecto es 0.';
+            MinValue = 0;
+            MaxValue = 1440;
+            InitValue = 0;
+        }
+        field(66; "Min. Domingo"; Integer)
+        {
+            Caption = 'Minutos de línea los domingos';
+            ToolTip = 'Especifica los minutos que trabaja cada línea de embotellado los domingos laborables, antes de aplicar el % de la capacidad que se fabrica. Con 0, ese día no se fabrica salvo que el calendario lo marque como laborable para esa fecha: entonces cuenta la media de lunes a viernes. El valor por defecto es 0.';
+            MinValue = 0;
+            MaxValue = 1440;
+            InitValue = 0;
+        }
+        field(67; "Fecha Pedido Venta"; Enum "PLF Fecha Pedido Venta")
+        {
+            Caption = 'Fecha que manda en los pedidos de venta';
+            ToolTip = 'Especifica qué fecha de la línea de venta marca para cuándo tiene que estar fabricado lo que falta para servirla. Lo que hace falta para pedidos se coloca primero, por esa fecha. Si la línea no la tiene, se usa su fecha de envío. El valor por defecto es la fecha de envío.';
+        }
         field(90; "Prevision Calculada El"; DateTime)
         {
             Caption = 'Previsión calculada el';
@@ -294,5 +389,37 @@ table 53000 "PLF Configuracion"
             exit;
         Init();
         Insert();
+    end;
+
+    /// <summary>
+    /// Minutos de línea de un día de la semana (1 = lunes … 7 = domingo).
+    /// </summary>
+    procedure MinutosDiaSemana(DiaSemana: Integer): Integer
+    begin
+        case DiaSemana of
+            1:
+                exit("Min. Lunes");
+            2:
+                exit("Min. Martes");
+            3:
+                exit("Min. Miercoles");
+            4:
+                exit("Min. Jueves");
+            5:
+                exit("Min. Viernes");
+            6:
+                exit("Min. Sabado");
+            7:
+                exit("Min. Domingo");
+        end;
+    end;
+
+    /// <summary>
+    /// Media de los minutos de lunes a viernes, redondeada: la jornada de un día que no se suele
+    /// trabajar y se abre.
+    /// </summary>
+    procedure MinutosMediaLunesViernes(): Integer
+    begin
+        exit(Round(("Min. Lunes" + "Min. Martes" + "Min. Miercoles" + "Min. Jueves" + "Min. Viernes") / 5, 1));
     end;
 }

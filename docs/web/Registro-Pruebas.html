@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Registro de pruebas del Planificador de Fábrica</title><style>
+body{font:15px/1.55 'Segoe UI',Arial,sans-serif;color:#1f2933;max-width:960px;margin:0 auto;padding:32px 24px}
+h1{color:#14466e;border-bottom:3px solid #14466e;padding-bottom:8px;font-size:28px}
+h2{color:#14466e;border-bottom:1px solid #cfd8e3;padding-bottom:4px;margin-top:36px;font-size:21px}
+h3{color:#1d5c8f;font-size:17px;margin-top:24px}
+table{border-collapse:collapse;width:100%;margin:12px 0;font-size:13.5px}
+th,td{border:1px solid #cfd8e3;padding:6px 9px;text-align:left;vertical-align:top}
+th{background:#e6f0fa}tr:nth-child(even) td{background:#f8fafc}
+code{background:#eef1f5;padding:1px 4px;border-radius:3px;font-size:90%;overflow-wrap:anywhere}
+pre{background:#eef1f5;padding:10px;border-radius:5px;white-space:pre-wrap}
+blockquote{margin:12px 0;padding:8px 14px;border-left:4px solid #f0a020;background:#fff8ec}
+a{color:#1d5c8f}
+@page{size:A4;margin:16mm 14mm}
+@media print{body{max-width:none;padding:0;font-size:10.5pt}table{font-size:9pt}
+h1,h2,h3{break-after:avoid}tr,blockquote,pre{break-inside:avoid}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+</style></head><body>
+<h1 id="registro-de-pruebas-del-planificador-de-fábrica">Registro de pruebas del Planificador de Fábrica</h1>
+<p>Pruebas pedidas, en orden de fecha. Cada entrada recoge qué se quería comprobar, los pasos y el resultado cuando se conoce. La más reciente va al final.</p>
+<p>Estados: <strong>Pendiente</strong> · <strong>OK</strong> · <strong>Falla</strong> (con el motivo).</p>
+<hr />
+<h2 id="2026-12-22--primera-puesta-en-marcha">2026-12-22 · Primera puesta en marcha</h2>
+<p><strong>Objetivo:</strong> que las cuatro pestañas del planificador salgan con datos de BC.</p>
+<p><strong>Pasos:</strong></p>
+<ol>
+<li>Configuración del planificador: almacén, grupo de recursos de las líneas, semanas de seguridad y cobertura, «Cliente DT».</li>
+<li>Recursos de tipo máquina del grupo (código de 3 caracteres como máximo) con su capacidad en horas.</li>
+<li>Formatos con su línea y botellas por hora; productos con su formato.</li>
+<li>Importar las ventas de la distribuidora (Excel DT) y revisar en «Productos de la distribuidora» sus referencias de producto (cliente distribuidora).</li>
+<li>Recalcular previsión y recalcular plan.</li>
+<li>Elegir el perfil «Planificador de fábrica» (Mi configuración → Rol) y abrir el planificador desde el área de trabajo: Plan, Tablero, Graneles e Insumos.</li>
+</ol>
+<p><strong>Resultado:</strong> Pendiente.</p>
+<hr />
+<h2 id="2026-12-22--previsión">2026-12-22 · Previsión</h2>
+<p><strong>Objetivo:</strong> que la previsión salga de las ventas reales (propias sin el cliente DT, más las de DT) y de los ajustes vigentes, y que llegue 52 semanas más la cobertura aunque el horizonte sea corto.</p>
+<p><strong>Pasos:</strong> recalcular previsión; comparar en «Previsiones semanales» la venta de un producto con la del mismo periodo del año anterior (filtrando movimientos de producto); poner un ajuste con factor y otro con cantidad anual (producto nuevo) y recalcular; con «Semanas horizonte» = 12, comprobar que hay previsión de 52 semanas o más.</p>
+<p><strong>Resultado:</strong> Pendiente.</p>
+<hr />
+<h2 id="2026-12-22--plan-y-aviso-de-desactualizado">2026-12-22 · Plan y aviso de desactualizado</h2>
+<p><strong>Objetivo:</strong> reglas por semana (se compra, cancelada, stock fijo, pedido de ensamblado manual, bajo pedido, cobertura) y el aviso «Plan desactualizado».</p>
+<p><strong>Pasos:</strong></p>
+<ol>
+<li>Recalcular plan y revisar «Por qué» en varias casillas.</li>
+<li>Con «Recalcular al cambiar un pedido de ensamblado» = No: cambiar la fecha de un pedido de ensamblado → el plan sale desactualizado.</li>
+<li>Con Sí: el mismo cambio recalcula ese producto.</li>
+<li>Recalcular la previsión → el plan sale desactualizado.</li>
+<li>Cancelar y recuperar una semana.</li>
+<li>Un usuario sin el permission set del planificador edita un pedido de ensamblado del almacén sin error.</li>
+</ol>
+<p><strong>Resultado:</strong> Pendiente.</p>
+<hr />
+<h2 id="2026-12-22--tablero-de-secuenciación">2026-12-22 · Tablero de secuenciación</h2>
+<p><strong>Objetivo:</strong> generar la propuesta común, moverla y crear los pedidos de ensamblado.</p>
+<p><strong>Pasos:</strong> generar propuesta (con una ya hecha, debe preguntar); mover tarjetas entre días y dentro de la celda; intentar mover a otra línea (debe dar error); revisar avisos de capacidad, cambios de formato y limpiezas; crear pedidos de ensamblado y comprobar línea, fecha y orden; lo que no tenía día vuelve al plan.</p>
+<p><strong>Resultado:</strong> Pendiente.</p>
+<hr />
+<h2 id="2026-12-22--graneles-e-insumos">2026-12-22 · Graneles e insumos</h2>
+<p><strong>Objetivo:</strong> que se vea qué granel elaborar y cuándo empezar, y qué insumos pedir y cuándo.</p>
+<p><strong>Pasos:</strong> en Graneles, revisar una celda «elaborar» con su fecha de inicio (plazo de fabricación del producto) y crear la elaboración de esa celda; en Insumos, «Solo con falta», revisar la fecha de pedido (plazo de compra) y «Quién lo consume»; un granel sin L.M. debe salir en Insumos.</p>
+<p><strong>Resultado:</strong> Pendiente.</p>
+</body></html>

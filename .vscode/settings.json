@@ -1,7 +1,7 @@
 {
-    // Reutiliza la compilación que el servidor de lenguaje ya tiene hecha en segundo plano en lugar
-    // de recompilar todos los ficheros
-    "al.incrementalBuild": true,
+    // Compila siempre lo que hay en el disco. Con true se reutiliza la compilación en memoria del
+    // editor, y el paquete puede salir con versiones antiguas de ficheros cambiados desde fuera
+    "al.incrementalBuild": false,
 
     "al.compilationOptions": {
         "parallel": true,

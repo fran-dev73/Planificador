@@ -27,6 +27,14 @@ pageextension 53000 "PLF Ficha Producto" extends "Item Card"
                 {
                     ApplicationArea = All;
                 }
+                field("PLF Stock DT"; Rec."PLF Stock DT")
+                {
+                    ApplicationArea = All;
+                }
+                field("PLF Fecha Stock DT"; Rec."PLF Fecha Stock DT")
+                {
+                    ApplicationArea = All;
+                }
             }
         }
     }

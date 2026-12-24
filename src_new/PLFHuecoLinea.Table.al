@@ -1,10 +1,8 @@
 namespace AntonioNadal.PlanificadorFabrica;
 
-using Microsoft.Projects.Resources.Resource;
-
 /// <summary>
 /// Hueco de una línea en un día para la secuenciación: capacidad, minutos ocupados y el formato y
-/// el granel con que acaba el día, para saber cuánto cuesta meter otra fabricación.
+/// el granel del bloque (los de la primera fabricación), para saber cuánto cuesta meter otra.
 /// </summary>
 table 53007 "PLF Hueco Linea"
 {
@@ -18,7 +16,7 @@ table 53007 "PLF Hueco Linea"
         {
             Caption = 'Línea';
             ToolTip = 'Especifica la línea de embotellado.';
-            TableRelation = Resource;
+            TableRelation = "PLF Linea";
         }
         field(2; Dia; Date)
         {
@@ -40,15 +38,15 @@ table 53007 "PLF Hueco Linea"
             Caption = 'Ocupado (min)';
             ToolTip = 'Especifica los minutos ya ocupados, con los cambios de formato y las limpiezas.';
         }
-        field(20; "Ultimo Formato"; Code[20])
+        field(20; "Formato Bloque"; Code[20])
         {
-            Caption = 'Último formato';
-            ToolTip = 'Especifica el formato de la última fabricación del día.';
+            Caption = 'Formato del bloque';
+            ToolTip = 'Especifica el formato del bloque del día: el de la primera fabricación con formato. Las que tienen otro formato pagan el cambio.';
         }
-        field(21; "Ultimo Granel"; Code[20])
+        field(21; "Granel Bloque"; Code[20])
         {
-            Caption = 'Último granel';
-            ToolTip = 'Especifica el granel de la última fabricación del día. Vacío si no se sabe.';
+            Caption = 'Granel del bloque';
+            ToolTip = 'Especifica el granel de la fabricación que fijó el formato del bloque. Vacío si no se sabe.';
         }
         field(22; "Num. Fabricaciones"; Integer)
         {

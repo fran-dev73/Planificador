@@ -62,7 +62,7 @@ table 53008 "PLF Necesidad Material"
         field(23; Produccion; Decimal)
         {
             Caption = 'Fabricado';
-            ToolTip = 'Especifica lo que producen los pedidos de ensamblado abiertos del componente.';
+            ToolTip = 'Especifica lo que producen los pedidos de ensamblado abiertos del componente ese día, menos lo que ya cubrió antes, tarde, una necesidad anterior.';
             DecimalPlaces = 0 : 5;
         }
         field(24; Saldo; Decimal)
@@ -80,19 +80,19 @@ table 53008 "PLF Necesidad Material"
         field(26; Neta; Decimal)
         {
             Caption = 'Necesidad neta';
-            ToolTip = 'Especifica lo que falta: necesidad más stock de seguridad menos stock y entradas.';
+            ToolTip = 'Especifica lo que falta: necesidad menos stock y entradas. En el resumen semanal de compras suma el stock de seguridad.';
             DecimalPlaces = 0 : 5;
         }
         field(30; "A Elaborar"; Decimal)
         {
             Caption = 'A elaborar';
-            ToolTip = 'Especifica cuánto granel se propone elaborar, ajustado a la cantidad mínima y al múltiplo.';
+            ToolTip = 'Especifica cuánto granel se propone elaborar en una elaboración que junta lo que hay que elaborar este día y los siguientes (días que se juntan en una elaboración de la configuración). Va en el primer día.';
             DecimalPlaces = 0 : 5;
         }
         field(31; "A Pedir"; Decimal)
         {
             Caption = 'A pedir';
-            ToolTip = 'Especifica cuánto se propone comprar, ajustado a la cantidad mínima y al múltiplo.';
+            ToolTip = 'Especifica cuánto se propone comprar según la directiva de reaprovisionamiento, subido a la cantidad mínima y al múltiplo.';
             DecimalPlaces = 0 : 5;
         }
         field(32; "Fecha Inicio"; Date)
@@ -110,6 +110,28 @@ table 53008 "PLF Necesidad Material"
             Caption = 'Sobrante';
             ToolTip = 'Especifica lo que sobra de las elaboraciones abiertas: nunca se reduce un pedido de ensamblado, solo se avisa.';
             DecimalPlaces = 0 : 5;
+        }
+        field(35; "Adelantado Orden"; Decimal)
+        {
+            Caption = 'Cubierto por una elaboración posterior';
+            ToolTip = 'Especifica la parte de lo que falta que cubre una elaboración abierta que termina más tarde: no se vuelve a proponer, pero llega tarde.';
+            DecimalPlaces = 0 : 5;
+        }
+        field(36; Fabricar; Decimal)
+        {
+            Caption = 'Fabricar';
+            ToolTip = 'Especifica lo que falta ese día y hay que elaborar o fabricar.';
+            DecimalPlaces = 0 : 5;
+        }
+        field(37; "Fecha Recepcion"; Date)
+        {
+            Caption = 'Fecha de recepción';
+            ToolTip = 'Especifica cuándo tiene que llegar la compra propuesta: el primer día de la semana en que el insumo baja de lo que pide su directiva de reaprovisionamiento.';
+        }
+        field(38; "Directiva Reaprov."; Enum "Reordering Policy")
+        {
+            Caption = 'Directiva de reaprovisionamiento';
+            ToolTip = 'Especifica con qué directiva de reaprovisionamiento de BC se ha calculado la compra propuesta.';
         }
     }
 

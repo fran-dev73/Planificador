@@ -25,6 +25,11 @@ table 53009 "PLF Consumo Material"
             ToolTip = 'Especifica el componente consumido.';
             TableRelation = Item;
         }
+        field(3; "No. Mov. Origen"; Integer)
+        {
+            Caption = 'Nº elaboración que cubre';
+            ToolTip = 'Especifica, en la relación entre fabricaciones y elaboraciones, la elaboración que cubre esta parte del consumo: 0 = stock, -1 = no la cubre nada. En el consumo es 0.';
+        }
         field(10; Fecha; Date)
         {
             Caption = 'Fecha';
@@ -34,6 +39,16 @@ table 53009 "PLF Consumo Material"
         {
             Caption = 'Nivel';
             ToolTip = 'Especifica el nivel del componente en las listas de materiales.';
+        }
+        field(12; "Orden Cola"; Integer)
+        {
+            Caption = 'Orden en la cola';
+            ToolTip = 'Especifica el orden de la fabricación en la cola de consumo de su día.';
+        }
+        field(13; "No. Documento"; Code[20])
+        {
+            Caption = 'Nº documento';
+            ToolTip = 'Especifica el pedido de ensamblado de la fabricación, si lo tiene.';
         }
         field(20; Necesidad; Decimal)
         {
@@ -59,6 +74,12 @@ table 53009 "PLF Consumo Material"
             ToolTip = 'Especifica la parte que se cubre con el granel que se propone elaborar.';
             DecimalPlaces = 0 : 5;
         }
+        field(25; "Cubierto Planificado"; Decimal)
+        {
+            Caption = 'Con granel planificado';
+            ToolTip = 'Especifica la parte que se cubre con un pedido de ensamblado abierto del componente que termina ese día o que se adelanta de uno posterior: se cumple si ese pedido se termina a tiempo.';
+            DecimalPlaces = 0 : 5;
+        }
         field(24; Falta; Decimal)
         {
             Caption = 'Falta';
@@ -82,10 +103,11 @@ table 53009 "PLF Consumo Material"
 
     keys
     {
-        key(PK; "No. Mov. Fabricacion", "No. Componente")
+        key(PK; "No. Mov. Fabricacion", "No. Componente", "No. Mov. Origen")
         {
             Clustered = true;
         }
         key(Componente; "No. Componente", Fecha) { }
+        key(Cola; "No. Componente", Fecha, "Orden Cola", "No. Documento") { }
     }
 }

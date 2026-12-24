@@ -8,11 +8,16 @@ namespace AntonioNadal.PlanificadorFabrica;
 codeunit 53003 "PLF Secuenciador"
 {
     /// <summary>
-    /// Puntúa cada fabricación y las coloca de mayor a menor puntuación (a igual puntuación, por
-    /// orden de entrada) en el hueco de menor coste de su línea. Cada fabricación trae su línea
-    /// (la del formato) y sus minutos; sale con el estado y, si se coloca, con el día y el orden.
+    /// Puntúa cada fabricación y las coloca en su línea: primero las que hacen falta para pedidos de
+    /// venta, por la fecha del pedido, y después las demás; a igualdad, de mayor a menor puntuación y
+    /// por orden de entrada. Cada fabricación trae su línea (la del formato) y sus minutos; sale con
+    /// el estado y, si se coloca, con el día y el orden. Hasta UltimoLunes se elige el hueco de menor
+    /// coste; las semanas de después solo se usan si no cabe antes.
     /// </summary>
-    procedure Secuenciar(var TempFabricacion: Record "PLF Fabricacion" temporary; var TempHueco: Record "PLF Hueco Linea" temporary; Configuracion: Record "PLF Configuracion")
+    procedure Secuenciar(var TempFabricacion: Record "PLF Fabricacion" temporary; var TempHueco: Record "PLF Hueco Linea" temporary; UltimoLunes: Date; Configuracion: Record "PLF Configuracion"; var Progreso: Codeunit "PLF Progreso")
+    var
+        Pasada: Integer;
+        PasoColocarTxt: Label 'Colocando las fabricaciones en las líneas';
     begin
         TempFabricacion.Reset();
         if TempFabricacion.FindSet() then
@@ -21,44 +26,56 @@ codeunit 53003 "PLF Secuenciador"
                 TempFabricacion.Modify();
             until TempFabricacion.Next() = 0;
 
-        TempFabricacion.SetCurrentKey(Puntuacion, "No. Mov.");
+        TempFabricacion.SetCurrentKey("Fecha Limite Pedido", Puntuacion, "No. Mov.");
         TempFabricacion.SetAscending(Puntuacion, false);
-        if TempFabricacion.FindSet() then
-            repeat
-                Colocar(TempFabricacion, TempHueco, Configuracion);
-                TempFabricacion.Modify();
-            until TempFabricacion.Next() = 0;
+        Progreso.Paso(PasoColocarTxt, TempFabricacion.Count());
+        for Pasada := 1 to 2 do begin
+            TempFabricacion.SetRange("Falta Pedido Venta", Pasada = 1);
+            if TempFabricacion.FindSet() then
+                repeat
+                    Colocar(TempFabricacion, TempHueco, UltimoLunes, Configuracion);
+                    TempFabricacion.Modify();
+                    Progreso.Avanzar();
+                until TempFabricacion.Next() = 0;
+        end;
         TempFabricacion.Reset();
     end;
 
     /// <summary>
     /// Minutos de línea que ocupa una cantidad: cantidad / botellas por hora × 60, redondeado hacia
-    /// arriba y con el mínimo por fabricación de la configuración. 0 si no hay velocidad o cantidad.
+    /// arriba y, si ConMinimo, con el mínimo por fabricación de la configuración. Un pedido de
+    /// ensamblado ya existe y ocupa lo que dura, sin mínimo. 0 si no hay velocidad o cantidad.
     /// </summary>
-    procedure CalcularMinutos(CantidadBase: Decimal; BotellasHora: Decimal; Configuracion: Record "PLF Configuracion"): Integer
+    procedure CalcularMinutos(CantidadBase: Decimal; BotellasHora: Decimal; ConMinimo: Boolean; Configuracion: Record "PLF Configuracion"): Integer
     var
         MinutosFabricacion: Integer;
     begin
         if (BotellasHora <= 0) or (CantidadBase <= 0) then
             exit(0);
         MinutosFabricacion := Round(CantidadBase / BotellasHora * 60, 1, '>');
-        if MinutosFabricacion < Configuracion."Min. Minimos Fabricacion" then
+        if ConMinimo and (MinutosFabricacion < Configuracion."Min. Minimos Fabricacion") then
             exit(Configuracion."Min. Minimos Fabricacion");
         exit(MinutosFabricacion);
     end;
 
     /// <summary>
-    /// Mete la fabricación al final del hueco: suma sus minutos y los del cambio de formato o la
-    /// limpieza, y deja su formato y su granel como los últimos del día. Devuelve su orden en el
-    /// día: el que ya traía si es posterior a los del hueco; si no, el siguiente.
+    /// Mete la fabricación al final del hueco y devuelve su orden en el día: el que ya traía si es
+    /// posterior a los del hueco; si no, el siguiente. Un pedido de ensamblado suma solo sus minutos
+    /// (los cambios entre pedidos ya están hechos); una propuesta suma también el cambio de formato y
+    /// la limpieza si no es del formato del bloque. La primera con formato fija el formato y el
+    /// granel del bloque; las siguientes no lo cambian.
     /// </summary>
     procedure Ocupar(var TempHueco: Record "PLF Hueco Linea" temporary; TempFabricacion: Record "PLF Fabricacion" temporary; Configuracion: Record "PLF Configuracion"): Integer
     var
         HayQuePartir: Boolean;
     begin
-        TempHueco."Ocupado Min" += TempFabricacion.Minutos + MinutosEntrada(TempHueco, TempFabricacion, Configuracion, HayQuePartir);
-        TempHueco."Ultimo Formato" := TempFabricacion."Cod. Formato";
-        TempHueco."Ultimo Granel" := TempFabricacion.Granel;
+        TempHueco."Ocupado Min" += TempFabricacion.Minutos;
+        if TempFabricacion.Tipo <> TempFabricacion.Tipo::Pedido then
+            TempHueco."Ocupado Min" += MinutosEntrada(TempHueco, TempFabricacion, Configuracion, HayQuePartir);
+        if (TempHueco."Formato Bloque" = '') and (TempFabricacion."Cod. Formato" <> '') then begin
+            TempHueco."Formato Bloque" := TempFabricacion."Cod. Formato";
+            TempHueco."Granel Bloque" := TempFabricacion.Granel;
+        end;
         TempHueco."Num. Fabricaciones" += 1;
         if TempFabricacion."Orden Dia" > TempHueco."Num. Fabricaciones" then
             TempHueco."Num. Fabricaciones" := TempFabricacion."Orden Dia";
@@ -79,17 +96,21 @@ codeunit 53003 "PLF Secuenciador"
     end;
 
     /// <summary>
-    /// Coloca la fabricación en el hueco de menor coste de su línea donde quepa. A igual coste gana
-    /// el primero por día (y así por semana) y línea.
+    /// Coloca la fabricación en el hueco de menor coste de su línea donde quepa hasta UltimoLunes o, si
+    /// no cabe, en la primera semana posterior con hueco. Si hace falta para un pedido de venta, antes
+    /// de su fecha; si no cabe antes, el primer día con hueco. A igual coste gana el primer día.
     /// </summary>
-    local procedure Colocar(var TempFabricacion: Record "PLF Fabricacion" temporary; var TempHueco: Record "PLF Hueco Linea" temporary; Configuracion: Record "PLF Configuracion")
+    local procedure Colocar(var TempFabricacion: Record "PLF Fabricacion" temporary; var TempHueco: Record "PLF Hueco Linea" temporary; UltimoLunes: Date; Configuracion: Record "PLF Configuracion")
     var
         HayQuePartir: Boolean;
         Encontrado: Boolean;
+        FueraDePlazo: Boolean;
+        Fin: Boolean;
         MinExtra: Integer;
         Coste: Decimal;
         MejorCoste: Decimal;
         MejorDia: Date;
+        MejorLunes: Date;
     begin
         if TempFabricacion.Linea = '' then begin
             TempFabricacion.Estado := TempFabricacion.Estado::"Sin linea";
@@ -101,13 +122,16 @@ codeunit 53003 "PLF Secuenciador"
         end;
 
         MejorCoste := 0;
+        MejorLunes := 0D;
         TempHueco.Reset();
         TempHueco.SetCurrentKey(Dia, Linea);
         TempHueco.SetRange(Linea, TempFabricacion.Linea);
         if TempHueco.FindSet() then
             repeat
+                FueraDePlazo := (TempFabricacion."Fecha Limite Pedido" <> 0D) and (TempHueco.Dia >= TempFabricacion."Fecha Limite Pedido");
+                Fin := Encontrado and (FueraDePlazo or ((TempHueco.Lunes > UltimoLunes) and (TempHueco.Lunes > MejorLunes)));
                 MinExtra := MinutosEntrada(TempHueco, TempFabricacion, Configuracion, HayQuePartir);
-                if (not HayQuePartir or Configuracion."Permitir Partir Bloque") and
+                if not Fin and (not HayQuePartir or Configuracion."Permitir Partir Bloque") and
                    (TempHueco."Capacidad Min" - TempHueco."Ocupado Min" >= TempFabricacion.Minutos + MinExtra)
                 then begin
                     Coste := CosteHueco(TempHueco, TempFabricacion, Configuracion, HayQuePartir, MinExtra);
@@ -115,9 +139,10 @@ codeunit 53003 "PLF Secuenciador"
                         Encontrado := true;
                         MejorCoste := Coste;
                         MejorDia := TempHueco.Dia;
+                        MejorLunes := TempHueco.Lunes;
                     end;
                 end;
-            until TempHueco.Next() = 0;
+            until Fin or (TempHueco.Next() = 0);
         TempHueco.Reset();
 
         if not Encontrado then begin
@@ -133,25 +158,19 @@ codeunit 53003 "PLF Secuenciador"
     end;
 
     /// <summary>
-    /// Minutos extra de entrar en el día de la línea detrás de lo que ya tiene. Otro formato es partir
-    /// el bloque: cambio de formato y, si el granel cambia o no se sabe, limpieza. El mismo formato
-    /// con otro granel conocido solo suma la limpieza. Entrar en un día vacío no cuesta: el cambio
-    /// entre días queda fuera de la jornada.
+    /// Minutos extra de entrar en el día de la línea. Otro formato que el del bloque es partir el
+    /// bloque: cambio de formato y, si el granel cambia o no se sabe, limpieza. El mismo formato no
+    /// cuesta nada, aunque cambie el granel. Entrar en un día sin formato no cuesta: el cambio entre
+    /// días queda fuera de la jornada.
     /// </summary>
     local procedure MinutosEntrada(TempHueco: Record "PLF Hueco Linea" temporary; TempFabricacion: Record "PLF Fabricacion" temporary; Configuracion: Record "PLF Configuracion"; var HayQuePartir: Boolean): Integer
     begin
-        HayQuePartir := false;
-        if TempHueco."Num. Fabricaciones" = 0 then
+        HayQuePartir := (TempHueco."Formato Bloque" <> '') and (TempHueco."Formato Bloque" <> TempFabricacion."Cod. Formato");
+        if not HayQuePartir then
             exit(0);
-        if TempHueco."Ultimo Formato" <> TempFabricacion."Cod. Formato" then begin
-            HayQuePartir := true;
-            if (TempHueco."Ultimo Granel" = '') or (TempHueco."Ultimo Granel" <> TempFabricacion.Granel) then
-                exit(Configuracion."Min. Cambio Formato" + Configuracion."Min. Limpieza");
-            exit(Configuracion."Min. Cambio Formato");
-        end;
-        if (TempHueco."Ultimo Granel" <> '') and (TempFabricacion.Granel <> '') and (TempHueco."Ultimo Granel" <> TempFabricacion.Granel) then
-            exit(Configuracion."Min. Limpieza");
-        exit(0);
+        if (TempHueco."Granel Bloque" = '') or (TempHueco."Granel Bloque" <> TempFabricacion.Granel) then
+            exit(Configuracion."Min. Cambio Formato" + Configuracion."Min. Limpieza");
+        exit(Configuracion."Min. Cambio Formato");
     end;
 
     /// <summary>
@@ -166,7 +185,7 @@ codeunit 53003 "PLF Secuenciador"
         SemanasRetraso := (TempHueco.Lunes - TempFabricacion.Lunes) div 7;
         if SemanasRetraso > 0 then
             Coste += SemanasRetraso * Configuracion."Peso Desplazar Semana";
-        if (TempHueco."Ultimo Granel" <> '') and (TempHueco."Ultimo Granel" = TempFabricacion.Granel) then
+        if (TempHueco."Granel Bloque" <> '') and (TempHueco."Granel Bloque" = TempFabricacion.Granel) then
             Coste -= Configuracion."Peso Agrupar Granel";
         Coste += (TempHueco."Ocupado Min" + MinExtra) / TempHueco."Capacidad Min" * Configuracion."Peso Equilibrio";
         if not HayQuePartir then

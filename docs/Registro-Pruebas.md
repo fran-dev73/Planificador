@@ -14,7 +14,7 @@ Estados: **Pendiente** · **OK** · **Falla** (con el motivo).
 1. Configuración del planificador: almacén, grupo de recursos de las líneas, semanas de seguridad y cobertura, «Cliente DT».
 2. Recursos de tipo máquina del grupo (código de 3 caracteres como máximo) con su capacidad en horas.
 3. Formatos con su línea y botellas por hora; productos con su formato.
-4. Importar ventas y productos de la distribuidora (Excel DT) y revisar las correspondencias.
+4. Importar las ventas de la distribuidora (Excel DT) y revisar en «Productos de la distribuidora» sus referencias de producto (cliente distribuidora).
 5. Recalcular previsión y recalcular plan.
 6. Elegir el perfil «Planificador de fábrica» (Mi configuración → Rol) y abrir el planificador desde el área de trabajo: Plan, Tablero, Graneles e Insumos.
 

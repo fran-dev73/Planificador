@@ -6,7 +6,8 @@ namespace AntonioNadal.PlanificadorFabrica;
 page 53006 "PLF Detalle Material"
 {
     Caption = 'Detalle de material';
-    PageType = List;
+    // Hoja: la cabecera enseña, si se da, por qué se fabrica; debajo, el material.
+    PageType = Worksheet;
     SourceTable = "PLF Consumo Material";
     ApplicationArea = All;
     UsageCategory = None;
@@ -17,6 +18,19 @@ page 53006 "PLF Detalle Material"
     {
         area(Content)
         {
+            group(MotivoGrupo)
+            {
+                Caption = 'Por qué se fabrica esta cantidad';
+                Visible = HayMotivo;
+
+                field(MotivoCalculo; Motivo)
+                {
+                    Caption = 'Motivo';
+                    ToolTip = 'Especifica la regla del plan y las cantidades que han decidido fabricar esta cantidad, semana a semana.';
+                    MultiLine = true;
+                    ShowCaption = false;
+                }
+            }
             repeater(Lineas)
             {
                 field("No. Mov. Fabricacion"; Rec."No. Mov. Fabricacion")
@@ -46,19 +60,23 @@ page 53006 "PLF Detalle Material"
                 field("No. Componente"; Rec."No. Componente") { }
                 field("Descripcion Componente"; Rec."Descripcion Componente") { }
                 field("Fecha"; Rec."Fecha") { }
+                field("Estado"; Rec."Estado") { }
                 field("Nivel"; Rec."Nivel") { }
                 field("Necesidad"; Rec."Necesidad") { }
                 field("Cubierto Stock"; Rec."Cubierto Stock") { }
                 field("Cubierto Compra"; Rec."Cubierto Compra") { }
+                field("Cubierto Planificado"; Rec."Cubierto Planificado") { }
                 field("Cubierto Elaborar"; Rec."Cubierto Elaborar") { }
                 field("Falta"; Rec."Falta") { }
-                field("Estado"; Rec."Estado") { }
+
             }
         }
     }
 
     var
         TempFabricaciones: Record "PLF Fabricacion" temporary;
+        Motivo: Text;
+        HayMotivo: Boolean;
 
     trigger OnAfterGetRecord()
     begin
@@ -74,6 +92,16 @@ page 53006 "PLF Detalle Material"
     procedure Cargar(var TempConsumo: Record "PLF Consumo Material" temporary)
     begin
         Rec.Copy(TempConsumo, true);
+    end;
+
+    /// <summary>
+    /// Título de la página y por qué se fabrica, para el detalle de una sola fabricación.
+    /// </summary>
+    procedure PonerMotivo(Titulo: Text; TextoMotivo: Text)
+    begin
+        CurrPage.Caption(Titulo);
+        Motivo := TextoMotivo;
+        HayMotivo := Motivo <> '';
     end;
 
     /// <summary>

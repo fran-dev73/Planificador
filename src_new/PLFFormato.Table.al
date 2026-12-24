@@ -1,8 +1,5 @@
 namespace AntonioNadal.PlanificadorFabrica;
 
-using Microsoft.Assembly.Document;
-using Microsoft.Projects.Resources.Resource;
-
 /// <summary>
 /// Formato de embotellado: en qué línea se hace y a qué velocidad, y sus semanas de seguridad y
 /// de cobertura, fabricaciones al año y límite de bajo pedido. Se asigna a mano en el producto.
@@ -30,17 +27,8 @@ table 53001 "PLF Formato"
         field(10; Linea; Code[20])
         {
             Caption = 'Línea';
-            ToolTip = 'Especifica la línea de embotellado (recurso de tipo máquina) donde se hace el formato.';
-            TableRelation = Resource where(Type = const(Machine));
-
-            trigger OnValidate()
-            var
-                CabEnsamblado: Record "Assembly Header";
-                LineaLargaErr: Label 'El código de la línea %1 tiene más de %2 caracteres y no cabe en la línea de fabricación del pedido de ensamblado.', Comment = '%1 = código del recurso, %2 = longitud máxima';
-            begin
-                if StrLen(Linea) > MaxStrLen(CabEnsamblado."Linea Fabricacion") then
-                    Error(LineaLargaErr, Linea, MaxStrLen(CabEnsamblado."Linea Fabricacion"));
-            end;
+            ToolTip = 'Especifica la línea de embotellado donde se hace el formato.';
+            TableRelation = "PLF Linea";
         }
         field(11; "Botellas Hora"; Decimal)
         {

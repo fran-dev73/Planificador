@@ -5,12 +5,14 @@ namespace AntonioNadal.PlanificadorFabrica;
 /// </summary>
 page 53003 "PLF Previsiones Semanales"
 {
-    Caption = 'Previsiones semanales';
+    Caption = 'Prev. venta semanales';
     PageType = List;
     SourceTable = "PLF Prevision Semanal";
     ApplicationArea = All;
     UsageCategory = Lists;
     Editable = false;
+
+
 
     layout
     {
@@ -65,6 +67,45 @@ page 53003 "PLF Previsiones Semanales"
                     MotorPrevision.ImportarSalidasDT();
                 end;
             }
+            action(ProductosDT)
+            {
+                Caption = 'Productos de la distribuidora';
+                ToolTip = 'Abre las referencias de producto del cliente distribuidora de la configuración: qué productos vende, con qué código y si están de alta (fechas inicial y final de la referencia). La previsión de la distribuidora solo se calcula para los que tienen la referencia vigente.';
+                Image = Customer;
+
+                trigger OnAction()
+                var
+                    MotorPrevision: Codeunit "PLF Motor Prevision";
+                begin
+                    MotorPrevision.AbrirProductosDT();
+                end;
+            }
+            action(ImportarStockDT)
+            {
+                Caption = 'Importar stock de la distribuidora';
+                ToolTip = 'Importa del Excel de la distribuidora (hoja Paletizados_StockProdAcab) su stock por producto. El plan de fabricación lo suma al stock del almacén. Una celda vacía no cambia el producto.';
+                Image = ImportExcel;
+
+                trigger OnAction()
+                var
+                    MotorPrevision: Codeunit "PLF Motor Prevision";
+                begin
+                    MotorPrevision.ImportarStockDT();
+                end;
+            }
+            action(ExportarStockDT)
+            {
+                Caption = 'Exportar stock de la distribuidora';
+                ToolTip = 'Descarga el stock de la distribuidora importado, en el mismo formato que lee «Importar stock de la distribuidora».';
+                Image = ExportToExcel;
+
+                trigger OnAction()
+                var
+                    MotorPrevision: Codeunit "PLF Motor Prevision";
+                begin
+                    MotorPrevision.ExportarStockDT();
+                end;
+            }
         }
         area(Promoted)
         {
@@ -72,6 +113,9 @@ page 53003 "PLF Previsiones Semanales"
             {
                 actionref(RecalcularPrevision_Promoted; RecalcularPrevision) { }
                 actionref(ImportarSalidasDT_Promoted; ImportarSalidasDT) { }
+                actionref(ProductosDT_Promoted; ProductosDT) { }
+                actionref(ImportarStockDT_Promoted; ImportarStockDT) { }
+                actionref(ExportarStockDT_Promoted; ExportarStockDT) { }
             }
         }
     }

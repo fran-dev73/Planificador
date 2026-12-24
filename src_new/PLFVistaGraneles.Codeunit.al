@@ -14,11 +14,11 @@ codeunit 53008 "PLF Vista Graneles"
         TempConsumo: Record "PLF Consumo Material" temporary;
         VistaComun: Codeunit "PLF Vista Comun";
         LunesVista: Date;
-        VistaTok: Label 'graneles', Locked = true;
         CrearTodasLbl: Label 'Crear elaboraciones de la semana';
         CrearElegidaLbl: Label 'Crear la elaboración elegida';
         AbrirLbl: Label 'Ver elaboraciones';
         DetalleLbl: Label 'Quién lo consume';
+        ActualizarLbl: Label 'Actualizar';
         AccionDesconocidaErr: Label 'La acción %1 no existe en graneles.', Comment = '%1 = identificador de la acción';
         SinCalculoErr: Label 'No hay cálculo de graneles. Pulse en la semana para volver a cargarla.';
         ClaveErr: Label 'Elija con un clic la celda de un granel y un día.';
@@ -37,7 +37,7 @@ codeunit 53008 "PLF Vista Graneles"
         Dia: Date;
     begin
         LunesVista := Calendario.LunesSemana(Fecha);
-        Datos := VistaComun.SobreSemana(VistaTok, Fecha);
+        Datos := VistaComun.SobreSemana(Enum::"PLF Vista"::Graneles, Fecha);
         CalcularMaterial();
 
         for Dia := LunesVista to LunesVista + 6 do begin
@@ -50,17 +50,18 @@ codeunit 53008 "PLF Vista Graneles"
         Datos.Add('dias', Dias);
         Datos.Add('graneles', GranelesJson());
 
-        VistaComun.AnadirAccion(Datos, 'crearElaboraciones', CrearTodasLbl, false);
-        VistaComun.AnadirAccion(Datos, 'crearElaboraciones', CrearElegidaLbl, true);
-        VistaComun.AnadirAccion(Datos, 'abrir', AbrirLbl, true);
-        VistaComun.AnadirAccion(Datos, 'detalle', DetalleLbl, true);
+        VistaComun.AnadirAccion(Datos, Enum::"PLF Accion Vista"::CrearElaboraciones, CrearTodasLbl, false);
+        VistaComun.AnadirAccion(Datos, Enum::"PLF Accion Vista"::CrearElaboraciones, CrearElegidaLbl, true);
+        VistaComun.AnadirAccion(Datos, Enum::"PLF Accion Vista"::Actualizar, ActualizarLbl, false);
+        VistaComun.AnadirAccion(Datos, Enum::"PLF Accion Vista"::Abrir, AbrirLbl, true);
+        VistaComun.AnadirAccion(Datos, Enum::"PLF Accion Vista"::Detalle, DetalleLbl, true);
     end;
 
     /// <summary>
     /// Ejecuta una acción de la vista sobre la clave elegida «granel|fecha» (vacía si no hace falta).
     /// Devuelve el mensaje para la pantalla; vacío si no hay nada que decir.
     /// </summary>
-    procedure Accion(IdAccion: Text; Clave: Text): Text
+    procedure Accion(AccionVista: Enum "PLF Accion Vista"; Clave: Text): Text
     var
         NoGranel: Code[20];
         Fecha: Date;
@@ -69,27 +70,31 @@ codeunit 53008 "PLF Vista Graneles"
             Error(SinCalculoErr);
         if Clave <> '' then
             LeerClave(Clave, NoGranel, Fecha);
-        case IdAccion of
-            'crearElaboraciones':
+        case AccionVista of
+            AccionVista::CrearElaboraciones:
                 exit(CrearElaboraciones(NoGranel, Fecha));
-            'abrir':
+            AccionVista::Abrir:
                 exit(AbrirElaboraciones(NoGranel, Fecha));
-            'detalle':
+            AccionVista::Detalle:
                 Detalle(NoGranel, Fecha);
+            AccionVista::Actualizar:
+                exit('');
             else
-                Error(AccionDesconocidaErr, IdAccion);
+                Error(AccionDesconocidaErr, AccionVista);
         end;
         exit('');
     end;
 
     /// <summary>
-    /// Material desde hoy hasta el domingo de la semana: el saldo de cada granel se arrastra desde hoy.
+    /// Material desde hoy hasta el domingo de la semana más el margen para ver lo que hay que empezar
+    /// esta semana aunque haga falta después: el saldo de cada granel se arrastra desde hoy.
     /// </summary>
     local procedure CalcularMaterial()
     var
         TempFabricacion: Record "PLF Fabricacion" temporary;
         GestionSecuenciacion: Codeunit "PLF Gestion Secuenciacion";
         CalculoMaterial: Codeunit "PLF Calculo Material";
+        UltimoDia: Date;
     begin
         TempNecesidad.Reset();
         TempNecesidad.DeleteAll();
@@ -97,51 +102,84 @@ codeunit 53008 "PLF Vista Graneles"
         TempConsumo.DeleteAll();
         if LunesVista + 6 < WorkDate() then
             exit;
-        GestionSecuenciacion.CargarFabricaciones(WorkDate(), LunesVista + 6, TempFabricacion);
-        CalculoMaterial.Calcular(WorkDate(), LunesVista + 6, TempFabricacion, TempNecesidad, TempConsumo);
+        UltimoDia := CalculoMaterial.UltimoDiaConMargen(LunesVista + 6);
+        GestionSecuenciacion.CargarFabricaciones(WorkDate(), UltimoDia, TempFabricacion);
+        CalculoMaterial.Calcular(WorkDate(), UltimoDia, TempFabricacion, TempNecesidad, TempConsumo);
     end;
 
+    /// <summary>
+    /// Un objeto por granel con movimiento en la semana o con una elaboración que hay que empezar
+    /// esta semana para un día posterior («empezarAntes»), en orden de granel.
+    /// </summary>
     local procedure GranelesJson() Graneles: JsonArray
     var
-        Configuracion: Record "PLF Configuracion";
-        Producto: Record Item;
-        Granel: JsonObject;
-        DiasGranel: JsonArray;
-        Sobrante: Decimal;
+        TempGranel: Record "PLF Necesidad Material" temporary;
     begin
-        Sobrante := 0;
-        Configuracion.LeerConfiguracion();
-        Producto.SetLoadFields(Description, "Base Unit of Measure");
-        Producto.SetRange("Location Filter", Configuracion.Almacen);
         FiltrarSemana();
-        if TempNecesidad.FindSet() then
+        AnadirGraneles(TempGranel);
+        FiltrarEmpezarSemana();
+        TempNecesidad.SetFilter(Fecha, '>%1', LunesVista + 6);
+        AnadirGraneles(TempGranel);
+        if TempGranel.FindSet() then
             repeat
-                if TempNecesidad."No. Producto" <> Producto."No." then begin
-                    if Producto."No." <> '' then
-                        Graneles.Add(CerrarGranel(Granel, DiasGranel, Sobrante));
-                    Producto.Get(TempNecesidad."No. Producto");
-                    Producto.CalcFields(Inventory);
-                    Clear(Granel);
-                    Clear(DiasGranel);
-                    Sobrante := 0;
-                    Granel.Add('producto', Producto."No.");
-                    Granel.Add('descripcion', Producto.Description);
-                    Granel.Add('unidad', Producto."Base Unit of Measure");
-                    Granel.Add('stock', Producto.Inventory);
-                end;
-                DiasGranel.Add(DiaGranelJson());
-                Sobrante += TempNecesidad.Sobrante;
-            until TempNecesidad.Next() = 0;
-        if Producto."No." <> '' then
-            Graneles.Add(CerrarGranel(Granel, DiasGranel, Sobrante));
+                Graneles.Add(GranelJson(TempGranel."No. Producto"));
+            until TempGranel.Next() = 0;
         TempNecesidad.Reset();
     end;
 
-    local procedure CerrarGranel(Granel: JsonObject; DiasGranel: JsonArray; Sobrante: Decimal): JsonObject
+    local procedure AnadirGraneles(var TempGranel: Record "PLF Necesidad Material" temporary)
     begin
+        if TempNecesidad.FindSet() then
+            repeat
+                TempGranel."No. Producto" := TempNecesidad."No. Producto";
+                if TempGranel.Insert() then;
+            until TempNecesidad.Next() = 0;
+    end;
+
+    local procedure GranelJson(NoGranel: Code[20]) Granel: JsonObject
+    var
+        Producto: Record Item;
+        DiasGranel: JsonArray;
+        EmpezarAntes: JsonArray;
+        Lote: JsonObject;
+        Sobrante: Decimal;
+    begin
+        Producto.SetLoadFields(Description, "Base Unit of Measure");
+        Producto.Get(NoGranel);
+        Granel.Add('producto', Producto."No.");
+        Granel.Add('descripcion', Producto.Description);
+        Granel.Add('unidad', Producto."Base Unit of Measure");
+        Granel.Add('stock', Producto.PLFStockMaterial());
+        FiltrarSemana();
+        TempNecesidad.SetRange("No. Producto", NoGranel);
+        if TempNecesidad.FindSet() then
+            repeat
+                DiasGranel.Add(DiaGranelJson());
+            until TempNecesidad.Next() = 0;
         Granel.Add('dias', DiasGranel);
+
+        FiltrarEmpezarSemana();
+        TempNecesidad.SetRange("No. Producto", NoGranel);
+        TempNecesidad.SetFilter(Fecha, '>%1', LunesVista + 6);
+        if TempNecesidad.FindSet() then
+            repeat
+                Clear(Lote);
+                Lote.Add('fecha', VistaComun.TextoFecha(TempNecesidad.Fecha));
+                Lote.Add('aElaborar', TempNecesidad."A Elaborar");
+                Lote.Add('inicio', VistaComun.TextoFecha(TempNecesidad."Fecha Inicio"));
+                EmpezarAntes.Add(Lote);
+            until TempNecesidad.Next() = 0;
+        Granel.Add('empezarAntes', EmpezarAntes);
+
+        // Lo que sobra de las elaboraciones abiertas va en el último día calculado del granel.
+        TempNecesidad.Reset();
+        TempNecesidad.SetRange("No. Producto", NoGranel);
+        TempNecesidad.SetFilter(Sobrante, '>0');
+        if TempNecesidad.FindSet() then
+            repeat
+                Sobrante += TempNecesidad.Sobrante;
+            until TempNecesidad.Next() = 0;
         Granel.Add('sobrante', Sobrante);
-        exit(Granel);
     end;
 
     local procedure DiaGranelJson() DiaJson: JsonObject
@@ -152,23 +190,26 @@ codeunit 53008 "PLF Vista Graneles"
         DiaJson.Add('aElaborar', TempNecesidad."A Elaborar");
         DiaJson.Add('inicio', VistaComun.TextoFecha(TempNecesidad."Fecha Inicio"));
         DiaJson.Add('saldo', TempNecesidad.Saldo);
-        DiaJson.Add('estado', EstadoDia());
+        DiaJson.Add('estado', VistaComun.Identificador(EstadoDia()));
     end;
 
     /// <summary>
-    /// Estado del granel en el día: hay que elaborar (o ya se va tarde porque el inicio es anterior a
-    /// hoy), falta aun elaborando, o está cubierto.
+    /// Estado del granel en el día: falta (lo cubre una elaboración abierta que termina más tarde, o
+    /// el saldo queda negativo), hay que elaborar (o ya se va tarde porque el inicio es anterior a
+    /// hoy) o está cubierto.
     /// </summary>
-    local procedure EstadoDia(): Text
+    local procedure EstadoDia(): Enum "PLF Estado Granel"
     begin
-        if TempNecesidad."A Elaborar" > 0 then begin
+        if TempNecesidad."Adelantado Orden" > 0 then
+            exit(Enum::"PLF Estado Granel"::Falta);
+        if (TempNecesidad."A Elaborar" > 0) or (TempNecesidad.Fabricar > 0) then begin
             if (TempNecesidad."Fecha Inicio" <> 0D) and (TempNecesidad."Fecha Inicio" < WorkDate()) then
-                exit('tarde');
-            exit('elaborar');
+                exit(Enum::"PLF Estado Granel"::Tarde);
+            exit(Enum::"PLF Estado Granel"::Elaborar);
         end;
         if TempNecesidad.Saldo < 0 then
-            exit('falta');
-        exit('hay');
+            exit(Enum::"PLF Estado Granel"::Falta);
+        exit(Enum::"PLF Estado Granel"::Hay);
     end;
 
     local procedure FiltrarSemana()
@@ -179,15 +220,28 @@ codeunit 53008 "PLF Vista Graneles"
     end;
 
     /// <summary>
-    /// Crea las elaboraciones propuestas de la semana o, con granel y día, solo la de esa celda.
+    /// Filtra las elaboraciones propuestas que hay que empezar hasta el domingo de la semana y hacen
+    /// falta desde el lunes (también las de la semana siguiente que empiezan en esta).
+    /// </summary>
+    local procedure FiltrarEmpezarSemana()
+    begin
+        TempNecesidad.Reset();
+        TempNecesidad.SetRange("Es Granel", true);
+        TempNecesidad.SetFilter(Fecha, '>=%1', LunesVista);
+        TempNecesidad.SetFilter("A Elaborar", '>0');
+        TempNecesidad.SetRange("Fecha Inicio", 0D, LunesVista + 6);
+    end;
+
+    /// <summary>
+    /// Crea las elaboraciones que hay que empezar esta semana o, con granel y día, solo la de esa
+    /// celda.
     /// </summary>
     local procedure CrearElaboraciones(NoGranel: Code[20]; Fecha: Date): Text
     var
         TempElegida: Record "PLF Necesidad Material" temporary;
         CalculoMaterial: Codeunit "PLF Calculo Material";
     begin
-        FiltrarSemana();
-        TempNecesidad.SetFilter("A Elaborar", '>0');
+        FiltrarEmpezarSemana();
         if NoGranel <> '' then begin
             TempNecesidad.SetRange("No. Producto", NoGranel);
             TempNecesidad.SetRange(Fecha, Fecha);

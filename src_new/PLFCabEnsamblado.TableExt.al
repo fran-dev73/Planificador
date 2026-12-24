@@ -4,8 +4,8 @@ using Microsoft.Assembly.Document;
 using Microsoft.Inventory.Item;
 
 /// <summary>
-/// Campos del planificador de fábrica en el pedido de ensamblado (origen, si tiene día y orden en
-/// el día), el filtro de los pedidos de ensamblado abiertos que cuentan y el tipo de documento.
+/// Campos del planificador de fábrica en el pedido de ensamblado (origen, semana del plan y orden en el día), el
+/// filtro de los pedidos de ensamblado abiertos que cuentan y el tipo de documento.
 /// </summary>
 tableextension 53001 "PLF Cab. Ensamblado" extends "Assembly Header"
 {
@@ -14,8 +14,11 @@ tableextension 53001 "PLF Cab. Ensamblado" extends "Assembly Header"
         field(53000; "PLF Con Dia"; Boolean)
         {
             Caption = 'Con día de fabricación';
-            ToolTip = 'Especifica si la fecha de vencimiento es el día en que se fabrica en su línea. Si no, el pedido de ensamblado solo está asignado a la semana y no ocupa capacidad de ningún día.';
+            ToolTip = 'Especifica si la fecha de vencimiento es el día en que se fabrica en su línea. Ya no se usa: un pedido de ensamblado de embotellado siempre se fabrica el día de su vencimiento.';
             DataClassification = CustomerContent;
+            ObsoleteState = Pending;
+            ObsoleteReason = 'Un pedido de ensamblado de embotellado siempre se fabrica el día de su vencimiento.';
+            ObsoleteTag = '1.0.0.1';
         }
         field(53001; "PLF Orden Dia"; Integer)
         {
@@ -24,11 +27,24 @@ tableextension 53001 "PLF Cab. Ensamblado" extends "Assembly Header"
             DataClassification = CustomerContent;
             MinValue = 0;
         }
+        field(53003; "PLF Sin Dia"; Boolean)
+        {
+            Caption = 'Sin día de fabricación';
+            ToolTip = 'Especifica si el pedido de ensamblado está en «Pendiente de día» del tablero: se fabrica en la semana de su vencimiento pero aún sin día ni orden en la línea. Toma el material el último laborable de esa semana.';
+            DataClassification = CustomerContent;
+        }
         field(53002; "PLF Origen"; Enum "PLF Origen Fabricacion")
         {
             Caption = 'Origen';
             ToolTip = 'Especifica si el pedido de ensamblado lo ha creado un usuario (manual) o el planificador. Uno manual sustituye lo que el plan proponía fabricar en las semanas anteriores, para no fabricar dos veces; uno del planificador no.';
             DataClassification = CustomerContent;
+        }
+        field(53004; "PLF Semana Plan"; Date)
+        {
+            Caption = 'Semana del plan';
+            ToolTip = 'Especifica el lunes de la semana del plan para la que el planificador creó el pedido de ensamblado. Si vence en una semana posterior, el plan no vuelve a proponer lo mismo en las semanas de en medio.';
+            DataClassification = CustomerContent;
+            Editable = false;
         }
     }
 

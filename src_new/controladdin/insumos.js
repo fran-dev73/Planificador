@@ -19,7 +19,8 @@
       '<div class="plf-fila-desc">' + escapar(i.descripcion) + '</div>' +
       '<div class="plf-fila-datos">' + escapar(otros.join(' · ')) + '</div>' +
       '<div class="plf-fila-datos">Stock ' + escapar(PLF.numero(i.stock, 2)) +
-      (i.stockSeguridad ? ' · Seg. ' + escapar(PLF.numero(i.stockSeguridad, 2)) : '') + '</div>';
+      (i.stockSeguridad ? ' · Seg. ' + escapar(PLF.numero(i.stockSeguridad, 2)) : '') +
+      (i.directiva ? ' · ' + escapar(i.directiva) : '') + '</div>';
     if (i.primeraFalta) {
       h += '<div class="plf-fila-datos plf-txt-falta">Falta ' + escapar(PLF.textoFecha(i.primeraFalta)) +
         (i.fechaPedido ? ' · <span class="' + (i.fechaPedido < hoy ? 'plf-tarde' : '') + '">pedir ' +
@@ -99,7 +100,9 @@
       etiqueta.appendChild(marca);
       etiqueta.appendChild(document.createTextNode(' Solo con falta'));
       herramientas.appendChild(etiqueta);
-      herramientas.appendChild(PLF.el('span', 'plf-ayuda', 'Clic: elegir semana · Doble clic: quién lo consume'));
+      var ayuda = PLF.el('span', 'plf-ayuda', 'Clic: elegir semana · Doble clic: quién lo consume');
+      if (datos.tiempos) { ayuda.title = 'Tiempo del cálculo (ms): ' + datos.tiempos; }
+      herramientas.appendChild(ayuda);
       herramientas.appendChild(PLF.leyenda([
         ['plf-con-falta', 'Falta'],
         ['plf-primera-falta', 'Primera falta'],

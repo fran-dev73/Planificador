@@ -2,6 +2,7 @@ namespace AntonioNadal.PlanificadorFabrica;
 
 using Microsoft.Assembly.Document;
 using Microsoft.Inventory.Item;
+using Microsoft.Inventory.Item.Catalog;
 
 /// <summary>
 /// Área de trabajo del planificador de fábrica: abre el planificador (Plan, Tablero, Graneles e
@@ -51,8 +52,9 @@ page 53008 "PLF Planificador RC"
                 action(CorrespondenciasDT)
                 {
                     Caption = 'Productos en la distribuidora';
-                    ToolTip = 'Abre el código y el estado de cada producto en la distribuidora.';
-                    RunObject = page "PLF Correspondencias DT";
+                    ToolTip = 'Abre las referencias de producto de tipo cliente: las del cliente distribuidora de la configuración son el código de cada producto en la distribuidora y, si está de baja, su fecha final.';
+                    RunObject = page "Item Reference Entries";
+                    RunPageView = where("Reference Type" = const(Customer));
                 }
             }
             group(Configurar)
@@ -64,6 +66,12 @@ page 53008 "PLF Planificador RC"
                     Caption = 'Configuración';
                     ToolTip = 'Abre la configuración del planificador de fábrica.';
                     RunObject = page "PLF Configuracion";
+                }
+                action(Lineas)
+                {
+                    Caption = 'Líneas de embotellado';
+                    ToolTip = 'Abre las líneas de embotellado.';
+                    RunObject = page "PLF Lineas";
                 }
                 action(Formatos)
                 {
@@ -82,6 +90,12 @@ page 53008 "PLF Planificador RC"
                     Caption = 'Productos';
                     ToolTip = 'Abre la lista de productos para revisar su formato y su acción bajo pedido.';
                     RunObject = page "Item List";
+                }
+                action(PoliticaCompra)
+                {
+                    Caption = 'Política de compra de insumos';
+                    ToolTip = 'Abre los insumos con su directiva de reaprovisionamiento, punto y cantidad de pedido, máximo, stock de seguridad, mínimo, múltiplo y plazo: lo que usa la pestaña Insumos para proponer compras.';
+                    RunObject = page "PLF Politica Compra";
                 }
             }
         }

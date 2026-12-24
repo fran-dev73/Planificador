@@ -1,0 +1,994 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Planificador de Fábrica: diseño</title><style>
+body{font:15px/1.55 'Segoe UI',Arial,sans-serif;color:#1f2933;max-width:960px;margin:0 auto;padding:32px 24px}
+h1{color:#14466e;border-bottom:3px solid #14466e;padding-bottom:8px;font-size:28px}
+h2{color:#14466e;border-bottom:1px solid #cfd8e3;padding-bottom:4px;margin-top:36px;font-size:21px}
+h3{color:#1d5c8f;font-size:17px;margin-top:24px}
+table{border-collapse:collapse;width:100%;margin:12px 0;font-size:13.5px}
+th,td{border:1px solid #cfd8e3;padding:6px 9px;text-align:left;vertical-align:top}
+th{background:#e6f0fa}tr:nth-child(even) td{background:#f8fafc}
+code{background:#eef1f5;padding:1px 4px;border-radius:3px;font-size:90%;overflow-wrap:anywhere}
+pre{background:#eef1f5;padding:10px;border-radius:5px;white-space:pre-wrap}
+blockquote{margin:12px 0;padding:8px 14px;border-left:4px solid #f0a020;background:#fff8ec}
+a{color:#1d5c8f}
+@page{size:A4;margin:16mm 14mm}
+@media print{body{max-width:none;padding:0;font-size:10.5pt}table{font-size:9pt}
+h1,h2,h3{break-after:avoid}tr,blockquote,pre{break-inside:avoid}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+</style></head><body>
+<h1 id="planificador-de-fábrica-diseño">Planificador de Fábrica: diseño</h1>
+<p>Para: los agentes que implementan <code>src_new</code> y Fran. Versión del 22/12/2026. El uso (puesta en marcha, ficheros que se importan, día a día) está en <a href="Manual-de-uso.html">Manual-de-uso.md</a>.</p>
+<p><strong>Objetivo.</strong> Saber qué necesita la planta, sobre los datos de BC: qué embotellar y cuándo (plan y tablero), qué granel elaborar, cuánto y cuándo, y qué insumos faltan y cuándo hay que comprarlos. Las reglas de cálculo salen de Node y la solución está hecha con objetos de BC. Las pantallas son 100 % JS.</p>
+<p><strong>Identidad.</strong> Prefijo <strong>PLF</strong> en objetos y en los campos de tableext. Namespace <code>AntonioNadal.PlanificadorFabrica</code>. IDs 53000–53999. Debe poder convivir con <code>Planificador</code> (PLN, 52000–52999).</p>
+<hr />
+<h2 id="1-flujo-de-punta-a-punta">1. Flujo de punta a punta</h2>
+<pre><code>Movs. producto (ventas) ──► PREVISIÓN (motor) ──► PLF Prevision Semanal (producto × semana ISO)
+                                                         │
+Stock, pedidos de venta, pedidos de ensamblado abiertos ─┤
+Parámetros de reposición del producto, formato ──────────┤
+                                                         ▼
+                                    MPS ──► PLF Plan Semanal (producto × semana: propuesta, imputada, stock proyectado)
+                                                         │  lo pendiente = propuesta − imputada
+                                                         ▼
+                 SECUENCIACIÓN (línea × día, horas de la línea, formato, granel)
+                     ──► PLF Fabricacion (propuestas con día y línea) ──► [Crear] Pedidos de ensamblado (Embotellado)
+                                                         │
+     Fabricaciones = pedidos de ensamblado abiertos + propuestas con día + lo pendiente del plan sin día
+                                                         ▼
+     CÁLCULO DE MATERIAL (una sola pasada por día y por nivel)
+        ├─ GRANELES: saldo diario por granel → qué elaborar, cuánto y qué día ──► [Crear] Pedidos de ensamblado (Elaboración)
+        ├─ INSUMOS: necesidad, recepciones y neto por semana → cuánto comprar y fecha de pedido (plazos de BC)
+        └─ SEMÁFORO de cada fabricación (hay / llega compra / falta elaborar / falta)
+</code></pre>
+<p>Un único cálculo de material da las tres respuestas: graneles, insumos y semáforo. Así no se contradicen entre sí.</p>
+<hr />
+<h2 id="2-datos-de-entrada-y-de-dónde-salen">2. Datos de entrada y de dónde salen</h2>
+<table>
+<thead>
+<tr>
+<th>Dato</th>
+<th>Origen en BC (estándar salvo que diga «propio»)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Hoy</td>
+<td><code>WorkDate()</code></td>
+</tr>
+<tr>
+<td>Semanas, días, semana ISO</td>
+<td>Tabla virtual <code>Date</code>, <code>Date2DWY</code>/<code>DWY2Date</code></td>
+</tr>
+<tr>
+<td>Día laborable</td>
+<td><code>Calendar Management.IsNonworkingDay</code> sobre el calendario base del almacén de la configuración (<code>Location.&quot;Base Calendar Code&quot;</code>) o, si no tiene, el de la empresa (<code>Company Information.&quot;Base Calendar Code&quot;</code>), con sus cambios. Es el mismo que usan los plazos de BC (<code>Lead-Time Management</code>)</td>
+</tr>
+<tr>
+<td>Almacén de planta</td>
+<td>Propio: <code>PLF Configuracion.&quot;Almacen&quot;</code> (uno solo)</td>
+</tr>
+<tr>
+<td>Universo del plan</td>
+<td><code>Item.&quot;Clase de articulo&quot;</code> = Prod. Propio, <code>&quot;Estado Producto&quot;</code> = Activo, <code>Blocked</code> = false y propio <code>&quot;PLF Excluir Plan&quot;</code> = false</td>
+</tr>
+<tr>
+<td>Granel / producto propio / insumo</td>
+<td><code>Item.&quot;Clase de articulo&quot;</code>: Granel / Prod. Propio / el resto</td>
+</tr>
+<tr>
+<td>Fabricable</td>
+<td>Clase Prod. Propio o Granel <strong>y</strong> <code>Item.&quot;Assembly BOM&quot;</code> (FlowField)</td>
+</tr>
+<tr>
+<td>Se compra (MPS no propone)</td>
+<td><code>Item.&quot;Replenishment System&quot;</code> = Purchase</td>
+</tr>
+<tr>
+<td>Stock</td>
+<td><code>Item.Inventory</code> con <code>&quot;Location Filter&quot;</code> = almacén</td>
+</tr>
+<tr>
+<td>Stock en la distribuidora</td>
+<td><code>Item.&quot;PLF Stock DT&quot;</code> (y <code>&quot;PLF Fecha Stock DT&quot;</code>), importado de su Excel: en BC no está en ningún almacén</td>
+</tr>
+<tr>
+<td>Pedidos de venta pendientes</td>
+<td><code>Item.&quot;Qty. on Sales Order&quot;</code> con <code>&quot;Location Filter&quot;</code> (en unidad base)</td>
+</tr>
+<tr>
+<td>Compras pendientes</td>
+<td><code>Purchase Line</code>: Order, Type Item, <code>&quot;Location Code&quot;</code>, <code>&quot;Outstanding Qty. (Base)&quot;</code>, <code>&quot;Expected Receipt Date&quot;</code></td>
+</tr>
+<tr>
+<td>Fabricaciones abiertas</td>
+<td><code>Assembly Header</code> (Order): <code>&quot;Item No.&quot;</code>, <code>&quot;Location Code&quot;</code>, <code>&quot;Due Date&quot;</code>, <code>&quot;Starting Date&quot;</code>, <code>&quot;Remaining Quantity (Base)&quot;</code>, <code>&quot;Linea Fabricacion&quot;</code> (AND, Code[3]), <code>&quot;Tipo documento&quot;</code> (AND)</td>
+</tr>
+<tr>
+<td>Consumo de las fabricaciones abiertas</td>
+<td><code>Assembly Line</code>: Type Item, <code>&quot;No.&quot;</code>, <code>&quot;Due Date&quot;</code>, <code>&quot;Remaining Quantity (Base)&quot;</code>, <code>&quot;Location Code&quot;</code>. Se lee la línea real, no se vuelve a explotar la L.M.</td>
+</tr>
+<tr>
+<td>L.M. de lo que aún no es pedido de ensamblado</td>
+<td><code>BOM Component</code> (<code>&quot;Parent Item No.&quot;</code>, Type Item, <code>&quot;Quantity per&quot;</code>, <code>&quot;Unit of Measure Code&quot;</code>) pasada a unidad base con <code>Unit of Measure Management.GetQtyPerUnitOfMeasure</code></td>
+</tr>
+<tr>
+<td>Stock fijo</td>
+<td><code>Item.&quot;Reordering Policy&quot;</code> = Fixed Reorder Qty., <code>&quot;Reorder Point&quot;</code>, <code>&quot;Reorder Quantity&quot;</code></td>
+</tr>
+<tr>
+<td>Reposición de graneles e insumos</td>
+<td><code>&quot;Safety Stock Quantity&quot;</code>, <code>&quot;Minimum Order Quantity&quot;</code>, <code>&quot;Order Multiple&quot;</code>: de la <code>Stockkeeping Unit</code> del almacén si existe; si no, del <code>Item</code></td>
+</tr>
+<tr>
+<td>Plazos y fecha de pedido / inicio</td>
+<td><code>Lead-Time Management</code>: <code>PurchaseLeadTime</code>, <code>ManufacturingLeadTime</code>, <code>GetPlannedEndingDate</code>, <code>GetPlannedStartingDate</code></td>
+</tr>
+<tr>
+<td>Ventas históricas</td>
+<td><code>Item Ledger Entry</code>: <code>&quot;Entry Type&quot;</code> = Sale, <code>&quot;Posting Date&quot;</code>, <code>Quantity</code> (query propia)</td>
+</tr>
+<tr>
+<td>Líneas de embotellado</td>
+<td>Propia: <code>PLF Linea</code> (no bloqueadas); el código no puede ser más largo que <code>&quot;Linea Fabricacion&quot;</code> (lo comprueba la tabla al insertar y renombrar)</td>
+</tr>
+<tr>
+<td>Minutos de una línea en un día</td>
+<td>Iguales para todas las líneas: <code>PLF Configuracion</code> minutos de ese día de la semana × % útil (<code>PLF Calendario.MinutosDia</code>). 0 si el calendario de BC dice no laborable. Día de la semana con 0 minutos que el calendario abre para esa fecha concreta (cambio sin repetición, laborable): media de lunes a viernes (decisión 2)</td>
+</tr>
+<tr>
+<td>Formato (línea, velocidad, seguridad/cobertura, fabricaciones anuales, límite de bajo pedido)</td>
+<td>Propio: tabla <code>PLF Formato</code> + <code>Item.&quot;PLF Cod. Formato&quot;</code></td>
+</tr>
+<tr>
+<td>Temporada de cada semana</td>
+<td>Propio: <code>PLF Semana Temporada</code> (semana 1–53 → Alta/Baja)</td>
+</tr>
+<tr>
+<td>Bajo pedido forzado/excluido</td>
+<td>Propio: <code>Item.&quot;PLF Accion Bajo Pedido&quot;</code></td>
+</tr>
+<tr>
+<td>Origen y orden en el día de un pedido de ensamblado</td>
+<td>Propio: <code>Assembly Header.&quot;PLF Origen&quot;</code>, <code>&quot;PLF Orden Dia&quot;</code> (el día es siempre su <code>&quot;Due Date&quot;</code>; <code>&quot;PLF Con Dia&quot;</code> está obsoleto)</td>
+</tr>
+<tr>
+<td>Semana cancelada por el planificador</td>
+<td>Propio: <code>PLF Plan Semanal.&quot;Propuesta Cancelada&quot;</code></td>
+</tr>
+</tbody>
+</table>
+<p>No se usan ni Production Forecast, ni la hoja de planificación, ni <code>Item Availability Forms Mgt</code> (la pasada propia la sustituye para que todo cuadre).</p>
+<hr />
+<h2 id="3-reglas-de-cálculo">3. Reglas de cálculo</h2>
+<h3 id="31-previsión-codeunit-motor-prevision">3.1 Previsión (codeunit Motor Prevision)</h3>
+<ol>
+<li>Serie semanal ISO por producto del universo: −<code>Quantity</code> de los movimientos de venta (ventas menos devoluciones), negativos a 0. No se escribe la semana en curso. La historia son las «Semanas historia» de la configuración.</li>
+<li><strong>Nivel</strong> = suma de las últimas 52 semanas. <strong>Tendencia</strong>: G2 = últimas 52 / 52 anteriores y G1 = 52 anteriores / las 52 de antes, solo si el producto ya vendía. G = (G1 + 2·G2)/3, o la que exista. Factor = acotar(1 + amortiguación·(G − 1), crecimiento mín., crecimiento máx.).</li>
+<li><strong>Perfil</strong>: peso de cada clave de semana = venta / días hábiles de esa semana en las últimas 52. Clave <code>w&lt;semana&gt;</code> o, alrededor de la Pascua, <code>p-2…p+1</code> (Pascua por Gauss, en <code>PLF Calendario</code>). Cuota = peso · hábiles / Σ del año, mezclada con el perfil del grupo (peso configurable). Un cero estructural propio no se mezcla.</li>
+<li><strong>Base</strong> = nivel · factor · cuota, redondeada a 2 decimales y ≥ 0, en <strong>todas</strong> las semanas del horizonte.</li>
+<li><strong>Ajuste</strong> (<code>PLF Ajuste Prevision</code>): manda el eje más concreto (Producto &gt; Familia [<code>Item.&quot;Tipo Familia&quot;</code>] &gt; Todos), con vigencia desde/hasta la semana. Un factor multiplica la base. Una «Cantidad anual» &gt; 0 sustituye la base por esa cantidad repartida con el perfil del grupo: es lo que se usa para productos nuevos.</li>
+</ol>
+<h3 id="32-mps-codeunit-calculo-plan-por-producto-y-semana-del-horizonte">3.2 MPS (codeunit Calculo Plan) por producto y semana del horizonte</h3>
+<ul>
+<li><strong>Stock inicial</strong> = stock en el almacén + stock en la distribuidora (Node: AND + DT). La falta de pedidos de venta solo usa el del almacén (Node: stock AND).</li>
+<li><strong>Imputada (FI)</strong> = Σ <code>Remaining Quantity (Base)</code> de sus pedidos de ensamblado abiertos en el almacén, por semana ISO de <code>Due Date</code>. Los <strong>vencidos</strong> (<code>Due Date</code> &lt; hoy) no cuentan; se enseñan aparte como «Fab. vencida». Un pedido de ensamblado cuenta igual sea manual o del planificador (decisión de Fran del 22/12/2026).</li>
+<li>Orden de las políticas:
+<ol>
+<li><strong>Se compra</strong> → propuesta 0.</li>
+<li><strong>Stock fijo</strong>: si el stock al empezar la semana &lt; <code>Reorder Point</code> y la semana no está cancelada, se propone <code>Reorder Quantity</code>. Un pedido de ensamblado posterior no lo anula (Node).</li>
+<li><strong>Bajo pedido</strong> (acción Forzada, o Automática con previsión anual &lt; límite del formato): solo la primera semana. Se propone la falta = <code>Qty. on Sales Order</code> − max(stock, 0), si es &gt; 0 y no hay un pedido de ensamblado <strong>manual</strong> en una semana posterior. Como en Node, la semana cancelada no se mira aquí.</li>
+<li><strong>Cobertura</strong> (0 si la semana está cancelada o hay un pedido de ensamblado <strong>manual</strong> en una semana posterior): semanas de seguridad y de cobertura según la temporada (del formato o, si valen 0, de la configuración). Si Σprev(seguridad) &gt; 0 y &gt; stock, se propone max(lote mínimo, Σprev(cobertura) − stock). Lote mínimo = previsión anual / fabricaciones anuales del formato (divisor 1 si es 0).</li>
+</ol>
+</li>
+<li><strong>Pedido de ensamblado posterior</strong> (Node, <code>respeta_fp_anteriores</code>): uno con origen <strong>Manual</strong> sustituye lo que el plan proponía en las semanas anteriores (cobertura y bajo pedido); uno con origen <strong>Planificador</strong> (creado desde la secuenciación) no. En Node la secuenciación crea sus órdenes con <code>respeta_fp_anteriores = 1</code> y las manuales por defecto con 0.</li>
+<li><strong>Efectiva</strong> = FI si la semana tiene FI; si no, la propuesta. <strong>Stock siguiente</strong> = stock + efectiva − previsión.</li>
+<li>Se guarda «Detalle propuesta»: el texto de la regla que decidió. Se ve bajo demanda.</li>
+<li><strong>Velocidad</strong> (mismo resultado): la previsión y los pedidos de ensamblado abiertos del horizonte se leen una sola vez para todos los productos (dos lecturas en total, no dos por producto); la previsión anual y las semanas de seguridad y cobertura se suman en memoria (antes, dos consultas por semana y producto); cada formato se lee una vez; el pendiente de pedidos de venta solo se calcula en bajo pedido. Al recalcular todo, el stock del almacén y el pendiente de pedidos de venta de todos los productos salen de dos consultas agrupadas (queries 53001 <code>PLF Stock Producto</code> y 53002 <code>PLF Ventas Pendientes</code>), no de dos sumas por producto; la vista Plan usa la misma lectura de stock, lee la descripción y el formato de todos los productos de una vez y muestra la ventana de <code>PLF Progreso</code> mientras se monta (tras «Recalcular plan» la pestaña se vuelve a montar). <code>PLF Plan Semanal</code> ya no mantiene índices de sumas (SumIndexFields), que nadie usaba y encarecían cada línea guardada. Un producto sin previsión, stock, pedidos de ensamblado, propuesta ni semana cancelada en todo el horizonte no se graba (no hay nada que planificar; eran la mayoría de las ~280.000 líneas). Al acabar, «Recalcular plan» dice cuánto ha tardado y cuántos productos tienen plan. La pestaña Plan solo envía 13 semanas desde el foco (‹ › mueven una semana) y solo los productos con algo en esas semanas (previsión, pedidos de ensamblado, propuesta, stock negativo, cancelada o fabricación vencida).</li>
+</ul>
+<h3 id="33-secuenciación-codeunit-secuenciador-puro--gestion-secuenciacion">3.3 Secuenciación (codeunit Secuenciador puro + Gestion Secuenciacion)</h3>
+<ul>
+<li><strong>Ventana</strong>: N semanas desde la semana del siguiente día laborable; si la primera semana con pendiente es anterior, la ventana se alarga. Las propuestas empiezan mañana.</li>
+<li><strong>Grupos</strong>: uno por producto con lo pendiente (propuesta − imputada &gt; 0, sin cancelar) de las semanas de la ventana. Se guarda la semana más temprana, si hay falta de pedido de venta y si hay déficit (stock proyectado &lt; 0). Un producto sin formato no es candidato (como Node: <code>p.formato_id IS NOT NULL</code>).</li>
+<li><strong>Huecos</strong>: línea del formato × día con minutos &gt; 0. Los pedidos de ensamblado con día y línea ocupan su hueco primero, en su orden: solo sus minutos (sin mínimo y sin cambios entre ellos, ya están hechos). Después las propuestas ya colocadas, como cualquier propuesta.</li>
+<li><strong>Formato del bloque</strong>: lo fija la primera fabricación con formato que entra en el hueco (el primer pedido de ensamblado si lo hay); las siguientes no lo cambian, pagan su cambio contra él.</li>
+<li><strong>Minutos</strong> = redondeo hacia arriba de cantidad / botellas por hora × 60; las propuestas con el mínimo por fabricación de la configuración, los pedidos de ensamblado sin mínimo.</li>
+<li><strong>Puntuación</strong> = falta de pedido·p + déficit·p + (nº semanas juntas − 1)·p + cantidad/10000·p. Se coloca de mayor a menor puntuación; a igual puntuación, por orden de entrada.</li>
+<li><strong>Minutos extra al entrar en un día</strong>: otro formato que el del bloque suma el cambio de formato, más la limpieza si el granel cambia o no se sabe. El mismo formato no suma nada, aunque cambie el granel. Un hueco sin formato no cuesta: el cambio entre días queda fuera de la jornada.</li>
+<li><strong>Coste del hueco</strong> = semanas de desplazamiento·p − agrupar granel (mismo granel) + saturación·p equilibrio. Si hay que partir el bloque se suma: penalización de partir + minutos extra / minutos por punto + penalización si no es urgente + p agrupar granel. Partir solo se permite si la configuración lo deja. Gana el hueco de menor coste; a igual coste, por semana, día y línea.</li>
+<li>Motivos para no colocar: <strong>Sin línea</strong>, <strong>Sin velocidad</strong>, <strong>Sin capacidad</strong>.</li>
+<li><strong>Crear pedidos de ensamblado</strong>: uno por propuesta colocada (<code>Validate</code> Item No., Location Code, Due Date = día, Quantity; <code>&quot;Linea Fabricacion&quot;</code>, <code>PLF Orden Dia</code>, <code>PLF Origen</code> = Planificador, <code>&quot;Tipo documento&quot;</code> por la clase del producto). BC calcula la fecha de inicio y crea las líneas desde la L.M. Antes se pide <code>Confirm</code> explicando qué pasa con Sí y con No.</li>
+</ul>
+<h3 id="34-material-codeunit-calculo-material-graneles-insumos-y-semáforo">3.4 Material (codeunit Calculo Material): graneles, insumos y semáforo</h3>
+<p>Reglas de Node (<code>insumos-dia-calculator</code>, <code>propuestas-calculator</code>), con datos de BC.</p>
+<ul>
+<li><strong>Fabricaciones</strong> (tabla <code>PLF Fabricacion</code> temporal):
+<ul>
+<li>pedidos de ensamblado abiertos que vencen <strong>desde hoy</strong> (<code>PLFFiltrarAbiertas</code>): los vencidos no cuentan (decisión de Fran del 24/12/2026: pedidos pasados son pasados). Un embotellado consume en su <code>Due Date</code>; una elaboración, en su <code>Starting Date</code>. El consumo sale de <code>Assembly Line</code>;</li>
+<li>propuestas con día; las <strong>sin día</strong>, el <strong>último laborable de su semana</strong> (no antes de hoy);</li>
+<li>lo pendiente del plan, <strong>repartido a partes iguales entre lunes y viernes</strong> (cantidad / 5, sin mirar festivos), solo los días del cálculo.
+Lo que no es pedido de ensamblado se explota con la L.M. en unidad base.</li>
+</ul>
+</li>
+<li><strong>Qué se explota</strong>: todo lo que se fabrica (<code>PLFFabricable</code>: producto propio o granel con L.M. de ensamblado), también un producto propio que va dentro de otro (un pack): se descuenta de su stock y lo que falta se fabrica ese mismo día, sin antelación. Niveles: el mayor con que se llega a cada componente, protegido contra ciclos; se procesa por nivel ascendente.</li>
+<li><strong>Stock</strong>: todos los almacenes más el de la distribuidora (<code>Item.PLFStockMaterial</code>; Node suma todas las ubicaciones). Un stock negativo se arrastra pero no es físico.</li>
+<li><strong>Lectura</strong>: una vez por cálculo, las fichas de almacén del almacén, todas las L.M. (una consulta) y los graneles; cualquier otro producto se lee al llegar a él (solo los que intervienen), y las líneas de cada pedido de ensamblado, al cargar ese pedido.</li>
+<li><strong>Entradas</strong>: compras pendientes de <strong>cualquier almacén</strong> por <code>Expected Receipt Date</code>; sin fecha no cuentan; las anteriores a hoy (<strong>vencidas</strong>) cuentan en cantidad el primer día pero en el semáforo son <strong>rojo</strong>. Lo que se fabrica: sus pedidos de ensamblado abiertos no vencidos por <code>Due Date</code>, hasta el último día del cálculo.</li>
+<li><strong>Por componente y día, solo los días con movimiento</strong>: saldo = stock + recepciones + producción − necesidad. En lo que se fabrica, lo que falta (<strong>Neta</strong>, sin stock de seguridad, mínimo ni múltiplo):
+<ol>
+<li>lo cubre primero una elaboración abierta del mismo producto que <strong>termina después</strong> (regla PLAN-01: empezando por la que termina más tarde, se le resta a su producción; no se vuelve a proponer pero llega tarde: «Adelantado Orden», rojo);</li>
+<li>el resto se <strong>fabrica</strong> ese día («Fabricar») y el saldo queda en 0.</li>
+</ol>
+</li>
+<li><strong>Elaboraciones de granel</strong> (lotes): por granel, en orden de día, cada lote empieza en un día con algo que fabricar y recoge los días hasta <strong>«Días que se juntan en una elaboración»</strong> después (configuración, 7 por defecto, como Node). La cantidad es la suma («A Elaborar», en el primer día del lote) y el inicio, el más temprano de sus días: <strong>necesidad − antelación</strong>, hacia atrás hasta un laborable. Antelación = <code>&quot;Lead Time Calculation&quot;</code> de la ficha de almacén o del producto; si no tiene, <strong>«Días de antelación de una elaboración»</strong> (configuración, 1 por defecto: el global de Node). El lote consume sus componentes en su inicio (cascada). Si ya hay una abierta ese día, al crearla se le suma la cantidad. Nunca se reduce ni se borra una abierta; lo sobrante se avisa.</li>
+<li><strong>Horizonte</strong>: Graneles y Tablero calculan hasta el domingo + días que se juntan + la mayor antelación de los graneles + los días no laborables seguidos tras el domingo (máx. 14), como Node. Graneles enseña la semana y, aparte («empezarAntes»), los lotes que hacen falta después del domingo pero hay que empezar esta semana; «Crear elaboraciones» crea los que empiezan hasta el domingo.</li>
+<li><strong>Semáforo</strong> (cola de cada día: elaboraciones, pedidos por <code>PLF Orden Dia</code> y nº de documento, propuestas, pendiente):
+<ol>
+<li>físico de días anteriores (stock y producción ya terminada) → <strong>verde</strong>; lo que termina el mismo día que hace falta no llega (<strong>rojo</strong>);</li>
+<li>compras que llegan <strong>antes</strong> del día → <strong>naranja</strong>; compras vencidas → <strong>rojo</strong>;</li>
+<li>lo que se fabrica ese día → el estado de esa fabricación propuesta: todo su material en casa → <strong>lila</strong> («falta elaborar»); depende de una compra → <strong>naranja</strong>; le falta algo → <strong>rojo</strong>;</li>
+<li>el resto → <strong>rojo</strong>. Un resto de hasta min(0,5; 1 % de lo que consume) no cuenta (tolerancia de Node).
+Cada fabricación toma el peor color de sus consumos. Sin L.M. → «sin L.M.».</li>
+</ol>
+</li>
+<li><strong>Insumos / compras</strong> (por semana ISO, a partir de los días; los métodos de compra de Node con la <strong>directiva de reaprovisionamiento</strong> de BC, de la ficha de almacén o, si no hay, del producto: <code>Item.PLFPoliticaReposicion</code>):
+<ul>
+<li>Sin directiva, Lote a lote o Pedido (Node <code>bajo_pedido</code>, el único que usa Node hoy): si el saldo baja del stock de seguridad (0 si no tiene), Neta = lo que falta hasta él.</li>
+<li>Cant. fija pedido (Node <code>foq</code>): si baja del punto de pedido, Neta = cantidad de pedido.</li>
+<li>Cant. máxima (Node <code>min_max</code>): si baja del punto de pedido, Neta = inventario máximo − saldo.</li>
+<li>A pedir = Neta subida a cantidad mínima y múltiplo; llega el primer día de la semana en que baja («Fecha Recepcion»); fecha de pedido = <code>GetPlannedStartingDate</code> con los plazos de BC. Lo pedido cuenta en las semanas siguientes.</li>
+<li>Node <code>cobertura</code> y <code>por_periodo</code> no tienen equivalente en BC y nadie los usa; el colchón de Node en semanas de demanda tampoco (BC lo tiene en unidades).</li>
+<li><strong>Proponer compras</strong> (acción de Insumos): deja en la hoja de demanda de la configuración (plantilla y sección, que se vacía antes) una línea por insumo y semana con A pedir &gt; 0 (producto, almacén, cantidad en unidad base, fecha de vencimiento = recepción, aceptar mensaje de acción) y abre la hoja; «Realizar mensajes de acción» de BC crea los pedidos de compra con el proveedor del producto.</li>
+<li>Los productos que se fabrican no salen en insumos.</li>
+<li><strong>Excel de la política desde Node</strong>: <code>docs/Extraer-reaprovisionamiento-Node.py</code> genera <code>PLN-REAPROV.xlsx</code> (hoja «Producto», paquete PLN-REAPROV, tabla 27): directiva, punto de pedido, cantidad de pedido, inventario máximo, cantidad mínima, múltiplo, plazo y bloqueado compra de cada insumo, resueltos como Node (global &gt; tipo &gt; producto), más el proveedor preferente y su lote mínimo como información.</li>
+</ul>
+</li>
+<li><strong>Velocidad</strong> (mismo resultado): las compras pendientes y los pedidos de ensamblado abiertos se leen una sola vez al empezar (no una consulta por componente); la antelación de los graneles, con dos lecturas (fichas de almacén y graneles) y guardada para el resto del cálculo; el reparto del día recorre solo los consumos de ese componente y día (clave <code>Cola</code> de <code>PLF Consumo Material</code>: componente, fecha, orden en la cola, documento), no todas las fabricaciones del día, con esa clave puesta una sola vez para todo el cálculo; cada componente se lee una vez con su política, y el stock de todos los componentes (todos los almacenes) sale de una sola consulta agrupada (<code>PLF Calculo Plan.StockTodosAlmacenes</code>, query 53001) más su stock de la distribuidora. La L.M. de cada producto se lee con una sola consulta (query 53003 <code>PLF Componentes LM</code>: componente, unidades base de su unidad de medida y su clase), sin leer cada componente aparte; también el granel de un producto (<code>PLFGranel</code>). Las líneas de un pedido de ensamblado se leen enteras antes de añadir sus consumos, para no cortar la lectura. En la secuenciación de cada carga, los productos que ya están en la propuesta se descartan antes de calcular sus datos; lo que falta para los pedidos de venta sale de dos consultas para todos (<code>ProductosFaltaVentas</code>) y lo ya propuesto de cada producto, de una lectura de la propuesta (no una suma por producto). La ventana de progreso se refresca como mucho una vez por segundo.</li>
+<li><strong>Diferencias que quedan</strong> con Node: el lote de granel consume sus componentes en su inicio (Node cuenta la cantidad el día de la necesidad y usa el inicio solo como corte del color: el semáforo sale igual); el físico de una elaboración abierta ya terminada cuenta verde (Node le da el color de los insumos de esa orden en su arranque); la antelación de una cadena granel → granel se encadena por fechas de inicio, no se acumula por ruta.</li>
+</ul>
+<h3 id="35-reglas-de-node-que-no-se-traen">3.5 Reglas de Node que NO se traen</h3>
+<table>
+<thead>
+<tr>
+<th>Regla / pieza</th>
+<th>Por qué</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Espejo (copia del año anterior), sustituciones, ABCDE/segmentos, cuota y estado DT</td>
+<td>Decisión ya cerrada o solo informativo; el año anterior se consulta filtrando BC. DT, ver decisión 1</td>
+</tr>
+<tr>
+<td>Fallback cíclico de previsión (Y−1, Y−2)</td>
+<td>El motor escribe todas las semanas del horizonte</td>
+</tr>
+<tr>
+<td>«Hecho pendiente de BC»</td>
+<td>En BC lo registrado ya es stock</td>
+</tr>
+<tr>
+<td>Órdenes de cambio de formato y de limpieza como documentos</td>
+<td>En BC solo cuentan como minutos en el hueco</td>
+</tr>
+<tr>
+<td>Prioridad de consumo editable aparte</td>
+<td>La da el orden del tablero (<code>Due Date</code> + <code>PLF Orden Dia</code>)</td>
+</tr>
+<tr>
+<td>Precintado fiscal, L.M. efectiva, tanques autoabastecidos, «otra fábrica»</td>
+<td>No existen en el BC de AND o están pendientes en src</td>
+</tr>
+<tr>
+<td>Reparto de demanda de granel por línea, insumos exclusivos, cantidad fabricable con todas sus variantes</td>
+<td>Informes, no son necesarios para saber qué necesita la planta</td>
+</tr>
+<tr>
+<td>Cierres de semana, snapshots, cachés, Excel, demandas internas, recepciones por Excel, bloqueo optimista</td>
+<td>Infraestructura; BC ya tiene documentos, registro y concurrencia</td>
+</tr>
+<tr>
+<td>Asignación automática de formato por atributos de envase</td>
+<td>Ver decisión 4</td>
+</tr>
+<tr>
+<td>Creación automática de elaboraciones al tocar un embotellado (suscriptor)</td>
+<td>Se cambia por propuesta + acción «Crear elaboraciones». Así no hay efectos ocultos y no choca con src si conviven</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="4-objetos-40">4. Objetos (40)</h2>
+<p><strong>Tablas</strong></p>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Nombre</th>
+<th>Responsabilidad</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>53000</td>
+<td>PLF Configuracion</td>
+<td>Configuración única; <code>LeerConfiguracion()</code> la crea con valores por defecto si no existe</td>
+</tr>
+<tr>
+<td>53001</td>
+<td>PLF Formato</td>
+<td>Formato: línea (<code>PLF Linea</code>), botellas/hora, semanas de seguridad/cobertura alta/baja, fabricaciones anuales, límite de bajo pedido</td>
+</tr>
+<tr>
+<td>53002</td>
+<td>PLF Semana Temporada</td>
+<td>Semana 1–53 → temporada</td>
+</tr>
+<tr>
+<td>53003</td>
+<td>PLF Prevision Semanal</td>
+<td>Producto × semana: base del motor, factor, previsión final, «tiene ajuste»</td>
+</tr>
+<tr>
+<td>53004</td>
+<td>PLF Ajuste Prevision</td>
+<td>Eje, código, desde/hasta semana, factor, cantidad anual, motivo</td>
+</tr>
+<tr>
+<td>53005</td>
+<td>PLF Plan Semanal</td>
+<td>MPS producto × semana (persistente; también temporal en el cálculo)</td>
+</tr>
+<tr>
+<td>53006</td>
+<td>PLF Fabricacion</td>
+<td>Propuestas de secuenciación (persistentes) y, como temporal, la lista unificada de fabricaciones con estado de material</td>
+</tr>
+<tr>
+<td>53007</td>
+<td>PLF Hueco Linea</td>
+<td>Temporal: línea × día, capacidad, ocupado, formato y granel del bloque</td>
+</tr>
+<tr>
+<td>53008</td>
+<td>PLF Necesidad Material</td>
+<td>Temporal: componente × fecha con bruta, entradas, saldo, a elaborar/pedir, fecha de inicio/pedido, nivel y clase</td>
+</tr>
+<tr>
+<td>53012</td>
+<td>PLF Linea</td>
+<td>Línea de embotellado: código, descripción, bloqueada</td>
+</tr>
+<tr>
+<td>53009</td>
+<td>PLF Consumo Material</td>
+<td>Temporal: fabricación × componente con necesidad, tramo cubierto (físico/compra/elaborar/falta) y estado</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Extensiones</strong></p>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Nombre</th>
+<th>Responsabilidad</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>tableext 53000</td>
+<td>PLF Producto (Item)</td>
+<td><code>PLF Cod. Formato</code>, <code>PLF Accion Bajo Pedido</code>, <code>PLF Excluir Plan</code>; universo, clase, L.M. a unidad base, granel del producto, parámetros SKU/Item</td>
+</tr>
+<tr>
+<td>tableext 53001</td>
+<td>PLF Cab. Ensamblado (Assembly Header)</td>
+<td><code>PLF Orden Dia</code>, <code>PLF Origen</code> (<code>PLF Con Dia</code> obsoleto); filtros de abiertas/no vencidas y tipo de documento</td>
+</tr>
+<tr>
+<td>pageext 53000</td>
+<td>PLF Ficha Producto (Item Card)</td>
+<td>Grupo «Planificador de fábrica» con los tres campos</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Enums</strong>: 53000 PLF Temporada (Baja, Alta) · 53001 PLF Accion Bajo Pedido (Automatica, Forzada, Excluida) · 53002 PLF Tipo Fabricacion (Pedido, Propuesta, Pendiente) · 53003 PLF Estado Secuenciacion (Pendiente, Colocada, Sin linea, Sin velocidad, Sin capacidad) · 53004 PLF Origen Fabricacion (Manual, Planificador) · 53005 PLF Estado Material (Hay, Compra, Elaborar, Falta, Sin LM) · 53006 PLF Eje Ajuste (Producto, Familia, Todos) · 53008 PLF Vista (Plan, Tablero, Graneles, Insumos) · 53009 PLF Accion Vista (las acciones de las cuatro pestañas) · 53010 PLF Estado Granel (Hay, Elaborar, Tarde, Falta) · 53011 PLF Tipo Mensaje (Info, Ok, Error).</p>
+<p><strong>Valores en la pantalla.</strong> Todo lo que distingue tipos, estados, pestañas o acciones es un enum en AL; en el JSON y en los eventos del control viaja como su identificador: el nombre del valor en minúsculas, sin espacios ni signos (<code>&quot;Sin LM&quot;</code> → <code>sinlm</code>, <code>&quot;Stock fijo&quot;</code> → <code>stockfijo</code>, <code>DetalleMaterial</code> → <code>detallematerial</code>). La conversión está solo en <code>PLF Vista Comun</code> (<code>Identificador</code>, <code>LeerVista</code>, <code>LeerAccion</code>).</p>
+<p><strong>Codeunits</strong></p>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Nombre</th>
+<th>Responsabilidad</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>53000</td>
+<td>PLF Calendario</td>
+<td>Semana ISO, laborable, Pascua y clave de perfil, líneas (<code>PLF Linea</code>) y minutos por línea y día</td>
+</tr>
+<tr>
+<td>53001</td>
+<td>PLF Motor Prevision</td>
+<td>Ventas → base → ajustes → <code>PLF Prevision Semanal</code>; <code>OnRun</code> = recalcular (cola de proyectos)</td>
+</tr>
+<tr>
+<td>53002</td>
+<td>PLF Calculo Plan</td>
+<td>MPS: horizonte, cálculo por producto, cancelar semana, detalle, ¿desactualizado?; <code>OnRun</code> = recalcular todo</td>
+</tr>
+<tr>
+<td>53003</td>
+<td>PLF Secuenciador</td>
+<td>Motor puro: puntuación, minutos, coste y colocación</td>
+</tr>
+<tr>
+<td>53004</td>
+<td>PLF Gestion Secuenciacion</td>
+<td>Ventana, grupos, huecos, guardar propuesta, mover, crear pedidos de ensamblado (embotellado y elaboración)</td>
+</tr>
+<tr>
+<td>53005</td>
+<td>PLF Calculo Material</td>
+<td>Pasada diaria multinivel: graneles, insumos, semáforo; crear elaboraciones; fecha de pedido</td>
+</tr>
+<tr>
+<td>53006</td>
+<td>PLF Vista Plan</td>
+<td>JSON y acciones de la pestaña Plan</td>
+</tr>
+<tr>
+<td>53007</td>
+<td>PLF Vista Tablero</td>
+<td>JSON, mover y acciones de la pestaña Tablero</td>
+</tr>
+<tr>
+<td>53008</td>
+<td>PLF Vista Graneles</td>
+<td>JSON y acciones de la pestaña Graneles</td>
+</tr>
+<tr>
+<td>53009</td>
+<td>PLF Vista Insumos</td>
+<td>JSON y acciones de la pestaña Insumos</td>
+</tr>
+<tr>
+<td>53011</td>
+<td>PLF Lector Excel</td>
+<td>Pedir un Excel, sus hojas, leer una hoja, buscar columna por cabecera, valor de celda y número; la usan todas las importaciones</td>
+</tr>
+<tr>
+<td>53012</td>
+<td>PLF Configuracion Inicial</td>
+<td>Exporta e importa la configuración inicial (acciones «Exportar / Importar configuración inicial» de la Configuración); también carga, tal cual, los ficheros de la extensión anterior</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Páginas</strong>: 53000 PLF Configuracion (Card) · 53001 PLF Formatos · 53002 PLF Semanas Temporada · 53003 PLF Previsiones Semanales (consulta) · 53004 PLF Ajustes Prevision · 53005 PLF Planificador (aloja el control add-in y pasa los eventos a la Vista que toca) · 53006 PLF Detalle Material (sobre la temporal de consumo, bajo demanda) · 53009 PLF Lineas.</p>
+<p><strong>Otros</strong>: query 53000 PLF Ventas Producto (ILE Sale por producto y fecha, suma de Quantity) · permissionset 53000 PLF Planificador · controladdin «PLF Planificador».</p>
+<p>No hay Role Center: las páginas llevan <code>UsageCategory</code>. No hay codeunit de instalación: lo cubre <code>LeerConfiguracion()</code>. No hay suscriptores a tablas estándar (ver decisión 3).</p>
+<hr />
+<h2 id="5-contrato-al--js">5. Contrato AL ↔ JS</h2>
+<p><strong>Un solo control add-in con cuatro pestañas</strong> (Plan, Tablero, Graneles, Insumos) en una sola página. Se cambia de pestaña sin recargar y se navega entre vistas. La pestaña elegida se guarda en <code>localStorage</code>. Ficheros JS: <code>inicio.js</code>, <code>nucleo.js</code> (pestañas, barra, mensajes, utilidades, <code>PLF.vistas[...]</code>), <code>plan.js</code>, <code>tablero.js</code>, <code>graneles.js</code>, <code>insumos.js</code>, <code>planificador.css</code>.</p>
+<p><strong>Procedimientos (AL → JS)</strong></p>
+<ul>
+<li><code>Cargar(Vista: Text; Datos: JsonObject)</code></li>
+<li><code>MostrarAvisos(Avisos: JsonArray)</code>: cada aviso <code>{linea?, dia?, texto}</code></li>
+<li><code>MostrarMensaje(Texto: Text; Tipo: Text)</code>: tipo ok, info o error</li>
+</ul>
+<p><strong>Eventos (JS → AL)</strong></p>
+<ul>
+<li><code>AlListo()</code></li>
+<li><code>AlCambiarVista(Vista: Text)</code></li>
+<li><code>AlNavegar(Vista: Text; Fecha: Text)</code>: aaaa-mm-dd; vacío = la de hoy</li>
+<li><code>AlAccion(Vista: Text; Accion: Text; Clave: Text)</code></li>
+<li><code>AlMover(Clave: Text; Linea: Text; Dia: Text; Posicion: Integer)</code>: solo en Tablero; Dia vacío = quitar el día</li>
+</ul>
+<p>Las confirmaciones las hace AL con <code>Confirm</code> y el detalle se abre en BC (mensaje o página 53006).</p>
+<p><strong>Sobre común a las cuatro vistas</strong></p>
+<pre><code class="language-json">{ &quot;vista&quot;:&quot;plan&quot;, &quot;hoy&quot;:&quot;2026-12-22&quot;, &quot;calculadoEl&quot;:&quot;2026-12-22T07:00:00Z&quot;, &quot;desactualizado&quot;:false,
+  &quot;periodo&quot;:{&quot;desde&quot;:&quot;…&quot;,&quot;hasta&quot;:&quot;…&quot;,&quot;anterior&quot;:&quot;…&quot;,&quot;siguiente&quot;:&quot;…&quot;,&quot;etiqueta&quot;:&quot;2026-W52&quot;},
+  &quot;acciones&quot;:[{&quot;id&quot;:&quot;recalcular&quot;,&quot;texto&quot;:&quot;Recalcular&quot;,&quot;requiereSeleccion&quot;:false}] }
+</code></pre>
+<p><strong>Plan</strong>: <code>semanas[{lunes, etiqueta, temporada}]</code>, <code>productos[{producto, descripcion, formato, linea, politica:&quot;cobertura|stockfijo|bajopedido|compra&quot;, stock, vencida, celdas[{lunes, prevision, imputada, propuesta, efectiva, existenciasInicio, cancelada}]}]</code>. Acciones: <code>recalcular</code>, <code>recalcularprevision</code>, <code>cancelarsemana</code> (clave <code>producto|lunes</code>), <code>porque</code> (clave), <code>abrirpedidos</code> (clave).</p>
+<p><strong>Tablero</strong>: <code>lineas[{codigo, descripcion}]</code>, <code>dias[{fecha, etiqueta, laborable, pasado}]</code>, <code>celdas[{linea, dia, capacidadMin, ocupadoMin, avisos[]}]</code>, <code>tarjetas[{clave, tipo:&quot;pedido|propuesta&quot;, origen:&quot;manual|planificador&quot;, documento, producto, descripcion, cantidad, minutos, linea, dia, orden, formato, granel, material:&quot;hay|compra|elaborar|falta|sinlm&quot;, tarde}]</code>, <code>sinColocar[{clave, producto, cantidad, motivo}]</code>, <code>hayPropuesta</code>. Clave de tarjeta: <code>&lt;tipo&gt;:&lt;nº&gt;</code>, con el tipo como nº del enum <code>PLF Tipo Fabricacion</code> (0 pedido de ensamblado + su nº, 1 propuesta + su nº de mov.); la construye y la lee solo <code>PLF Fabricacion</code> (<code>ClaveTarjeta</code>, <code>LeerClaveTarjeta</code>) y la busca <code>PLF Gestion Secuenciacion.BuscarFabricacion</code>. Acciones: <code>generar</code>, <code>crearpedidos</code>, <code>actualizar</code>, <code>abrir</code>, <code>detallematerial</code>, <code>porque</code>.</p>
+<p><strong>Graneles</strong>: <code>dias[{fecha, etiqueta, laborable}]</code>, <code>graneles[{producto, descripcion, unidad, stock, dias[{fecha, necesidad, elaboracionAbierta, aElaborar, inicio, saldo, estado}], sobrante}]</code>. Acciones: <code>crearelaboraciones</code> (clave <code>granel|fecha</code>, o vacía = todas las de la vista), <code>abrir</code> (documento), <code>detalle</code> (clave <code>granel|fecha</code> → quién lo consume).</p>
+<p><strong>Insumos</strong>: <code>semanas[{lunes, etiqueta}]</code>, <code>insumos[{producto, descripcion, clase, unidad, proveedor, stock, stockSeguridad, primeraFalta, fechaPedido, celdas[{lunes, bruta, recepciones, existenciasInicio, neta, aPedir, fechaPedido}]}]</code>. La JS filtra «solo con falta». Acciones: <code>detalle</code> (clave <code>producto|lunes</code> → fabricaciones que lo piden), <code>abrircompras</code> (líneas de compra pendientes del producto).</p>
+<hr />
+<h2 id="6-configuración-plf-configuracion-y-valores-por-defecto">6. Configuración (PLF Configuracion) y valores por defecto</h2>
+<table>
+<thead>
+<tr>
+<th>Grupo</th>
+<th>Campo</th>
+<th>Por defecto</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>General</td>
+<td>Almacén</td>
+<td>— (obligatorio)</td>
+</tr>
+<tr>
+<td>General</td>
+<td>Semanas horizonte (0 = semanas del año ISO)</td>
+<td>0</td>
+</tr>
+<tr>
+<td>Plan</td>
+<td>Sem. seguridad alta / baja, Sem. cobertura alta / baja (si el formato no las tiene)</td>
+<td>— (obligatorias)</td>
+</tr>
+<tr>
+<td>Previsión</td>
+<td>Semanas historia</td>
+<td>156</td>
+</tr>
+<tr>
+<td>Previsión (avanzado)</td>
+<td>Amortiguación tendencia · Crecimiento mín. · máx. · Peso perfil grupo · Semanas antes/después Pascua</td>
+<td>0,5 · 0,5 · 2 · 0,05 · 2 / 1</td>
+</tr>
+<tr>
+<td>Secuenciación</td>
+<td>Semanas ventana · % capacidad útil · Min. mínimos por fabricación</td>
+<td>3 · 90 · 30</td>
+</tr>
+<tr>
+<td>Secuenciación</td>
+<td>Min. cambio de formato · Min. limpieza · Permitir partir bloque</td>
+<td>120 · 30 · Sí</td>
+</tr>
+<tr>
+<td>Material</td>
+<td>Días que se juntan en una elaboración · Días de antelación de una elaboración (sin plazo en la ficha) · Semanas del cálculo de insumos (0 = todo el horizonte)</td>
+<td>7 · 1 · 0</td>
+</tr>
+<tr>
+<td>Material</td>
+<td>Plantilla y sección de la hoja de demanda (propuesta de compra)</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Secuenciación (avanzado)</td>
+<td>Pesos: falta de pedido · déficit · agrupar granel · equilibrio · lote grande · desplazar semana · agregar producto</td>
+<td>100 · 80 · 30 · 20 · 10 · 15 · 25</td>
+</tr>
+<tr>
+<td>Secuenciación (avanzado)</td>
+<td>Penaliz. partir · Min. por punto · Penaliz. no urgente</td>
+<td>50 · 10 · 30</td>
+</tr>
+<tr>
+<td>Sistema (no editable)</td>
+<td>Previsión calculada el · Plan calculado el</td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<p>Lo que sale de BC no se configura: calendario, festivos, plazos, stock de seguridad, cantidad mínima, múltiplo y stock fijo.</p>
+<hr />
+<h2 id="7-bloques-de-implementación">7. Bloques de implementación</h2>
+<p><strong>Bloque 0 (primero y en serie).</strong> Todas las tablas, enums, tableext y pageext; <code>PLF Calendario</code>; <code>PLF Configuracion</code> (tabla y página) y el permission set; el control add-in, <code>inicio.js</code>, <code>nucleo.js</code> y <code>planificador.css</code>; la página 53005 con el despacho a las Vistas; las codeunits 53001–53009 con las firmas públicas de abajo y el cuerpo vacío. Compila sin avisos.</p>
+<table>
+<thead>
+<tr>
+<th>Bloque</th>
+<th>Ficheros</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A Previsión</td>
+<td>Codeunit 53001, Query 53000, páginas 53003 y 53004, métodos de la tabla 53004</td>
+</tr>
+<tr>
+<td>B Plan (MPS)</td>
+<td>Codeunit 53002, páginas 53001 y 53002</td>
+</tr>
+<tr>
+<td>C Secuenciación</td>
+<td>Codeunits 53003 y 53004</td>
+</tr>
+<tr>
+<td>D Material</td>
+<td>Codeunit 53005, página 53006</td>
+</tr>
+<tr>
+<td>E1 Pantallas Plan/Insumos</td>
+<td>Codeunits 53006 y 53009, <code>plan.js</code>, <code>insumos.js</code></td>
+</tr>
+<tr>
+<td>E2 Pantallas Tablero/Graneles</td>
+<td>Codeunits 53007 y 53008, <code>tablero.js</code>, <code>graneles.js</code></td>
+</tr>
+</tbody>
+</table>
+<p>Firmas fijadas en el bloque 0:</p>
+<pre><code class="language-al">// PLF Calendario
+procedure LunesSemana(Fecha: Date): Date
+procedure ClaveSemana(Fecha: Date): Integer
+procedure SemanasAnioIso(Anio: Integer): Integer
+procedure EsLaborable(Fecha: Date): Boolean
+procedure SiguienteLaborable(Fecha: Date): Date
+procedure DiasHabilesSemana(Lunes: Date): Decimal
+procedure ClavePerfil(Lunes: Date): Text
+procedure Lineas(var ListaLineas: List of [Code[20]])
+procedure MinutosLinea(Linea: Code[20]; Fecha: Date): Integer
+procedure LunesDeClave(Clave: Integer): Date          // añadida en el bloque 0
+procedure EtiquetaSemana(Fecha: Date): Text           // añadida en el bloque 0: «2026-W52»
+// PLF Configuracion (tabla)
+procedure LeerConfiguracion()
+// PLF Producto (Item)
+procedure PLFFiltrarUniverso()
+procedure PLFEnUniverso(): Boolean
+procedure PLFEsGranel(): Boolean
+procedure PLFEsProductoPropio(): Boolean
+procedure PLFFabricable(): Boolean
+procedure PLFGranel(): Code[20]
+procedure PLFComponentesBase(var TempComponente: Record &quot;BOM Component&quot; temporary)
+procedure PLFParametrosReposicion(CodAlmacen: Code[10]; var StockSeguridad: Decimal; var CantidadMinima: Decimal; var Multiplo: Decimal)
+// PLF Cab. Ensamblado (Assembly Header)
+procedure PLFFiltrarAbiertas(CodAlmacen: Code[10]; DesdeFecha: Date; HastaFecha: Date)
+procedure PLFAsignarTipoDocumento()
+// PLF Motor Prevision
+procedure RecalcularTodo()
+procedure ImportarSalidasDT()                          // añadida (decisión 1): pide el Excel
+procedure ImportarEstadoDT()                           // añadida (decisión 1): pide el Excel
+// PLF Calculo Plan
+procedure RecalcularTodo()
+procedure RecalcularProducto(NoProducto: Code[20])
+procedure CambiarCancelada(NoProducto: Code[20]; Lunes: Date)
+procedure ConstruirHorizonte(var TempSemana: Record &quot;PLF Plan Semanal&quot; temporary)
+procedure ProductosFaltaVentas(var FaltaVentas: List of [Code[20]])
+procedure DetallePropuesta(NoProducto: Code[20]; Lunes: Date): Text
+procedure Desactualizado(): Boolean
+// PLF Gestion Secuenciacion
+procedure GenerarPropuesta(): Text
+procedure ProponerSemana(Lunes: Date): Boolean
+procedure Mover(Clave: Text; Linea: Code[20]; Dia: Date; Posicion: Integer) Avisos: List of [Text]
+procedure CrearPedidosPropuesta(): Text
+procedure CrearPedidoEnsamblado(NoProducto: Code[20]; CantidadBase: Decimal; Dia: Date; Linea: Code[20]; OrdenDia: Integer): Code[20]
+procedure CargarFabricaciones(DesdeFecha: Date; HastaFecha: Date; var TempFabricacion: Record &quot;PLF Fabricacion&quot; temporary)
+// PLF Calculo Material
+procedure Calcular(DesdeFecha: Date; HastaFecha: Date; var TempFabricacion: Record &quot;PLF Fabricacion&quot; temporary; var TempNecesidad: Record &quot;PLF Necesidad Material&quot; temporary; var TempConsumo: Record &quot;PLF Consumo Material&quot; temporary)
+procedure ResumenSemanal(var TempNecesidad: Record &quot;PLF Necesidad Material&quot; temporary; var TempSemana: Record &quot;PLF Necesidad Material&quot; temporary)
+procedure CrearElaboraciones(var TempNecesidad: Record &quot;PLF Necesidad Material&quot; temporary): Text
+procedure FechaPedido(NoProducto: Code[20]; Fabricable: Boolean; FechaNecesidad: Date): Date
+// Cada PLF Vista *
+procedure Construir(Fecha: Date): JsonObject
+procedure Accion(IdAccion: Text; Clave: Text): Text     // cambiada: devuelve el mensaje para la pantalla ('' = nada)
+// PLF Vista Tablero (además)
+procedure Mover(Clave: Text; Linea: Code[20]; Dia: Date; Posicion: Integer): JsonArray   // avisos {linea, dia, texto}
+// PLF Vista Comun (codeunit 53010, añadida en el bloque 0)
+procedure Sobre(Vista: Text; Desde: Date; Hasta: Date; Anterior: Date; Siguiente: Date; Etiqueta: Text) Datos: JsonObject
+procedure SobreSemana(Vista: Text; Fecha: Date): JsonObject
+procedure AnadirAccion(var Datos: JsonObject; Id: Text; Texto: Text; RequiereSeleccion: Boolean)
+procedure TextoFecha(Fecha: Date): Text
+procedure LeerFecha(Texto: Text): Date
+</code></pre>
+<p>Dependencias: A, B, C y D solo se tocan por firmas fijadas (B lee la tabla 53003; C lee 53005 y llama a <code>ProductosFaltaVentas</code>; D llama a <code>CargarFabricaciones</code> y <code>CrearPedidoEnsamblado</code>). E solo usa firmas.</p>
+<hr />
+<h2 id="8-decisiones-cerradas-por-fran-el-22122026">8. Decisiones (cerradas por Fran el 22/12/2026)</h2>
+<ol start="0">
+<li>
+<p><strong>Todos los datos salen de BC; el planificador solo guarda configuración</strong> (Fran, 23/12/2026). Lo propio que queda y por qué: configuración y ajustes (53000 Configuración, 53001 Formato, 53012 Línea, 53002 Semana temporada, 53004 Ajuste previsión); la venta de la distribuidora al mercado (53011, dato externo que no existe en BC, de su Excel); y resultados del cálculo (53003 Previsión semanal, 53005 Plan semanal, 53006 propuestas del tablero; lo que se fabrica acaba en pedidos de ensamblado de BC). L.M., productos, stock, ventas, compras, pedidos de ensamblado, plazos, calendario y el código de producto en la distribuidora (referencias de producto) son de BC. Antes de crear una tabla propia, buscar dónde lo guarda BC.</p>
+</li>
+<li>
+<p><strong>Distribuidora (DT): se importa su Excel, como en src.</strong> La previsión separa dos lados: propio (ventas de BC menos lo vendido al «Cliente DT» de la configuración) y DT (venta real de la distribuidora al mercado, importada del Excel). Hace falta: «Cliente DT» en la configuración, sus referencias de producto de BC (código DT; de baja = fecha final pasada) y la importación de salidas DT. Se toma de F:\AL\Planificador\src (PLNSalidasPrevision ImportarSalidasDT/ImportarEstadoDT, PLNCorrespondenciaDT, PLNSalidaSemanal) reprogramado al mínimo. La previsión final = propio + DT; el ajuste puede aplicarse a cada lado. Un lado de baja da 0. Bloque A.</p>
+</li>
+<li>
+<p><strong>Líneas en tabla propia <code>PLF Linea</code>; minutos por día en la configuración</strong> (Fran, 23/12/2026). BC no tiene las líneas; antes eran recursos de BC y se quitó «Grupo de recursos de las líneas». El código no puede ser más largo que <code>&quot;Linea Fabricacion&quot;</code>. Capacidad, sobre la lógica de Node (<code>cargarSlots</code>): los minutos son por día de la semana y comunes a todas las líneas (campos «Minutos de línea los lunes» … «domingos» de la configuración; Node: <code>capacidad_dia_1_min</code> … <code>_7_min</code> = 465 L–J, 405 V, 0 S–D; por defecto 480 L–V y 0 S–D). Festivos y vacaciones de Node = día no laborable del calendario de BC → 0. <code>laborable_extra</code> de Node = cambio del calendario (personalizado del almacén/empresa o base) para esa fecha, sin repetición y laborable → si ese día de la semana tiene 0 minutos, la media de lunes a viernes. Útiles = minutos × «% de la capacidad que se fabrica», hacia abajo. El plan (qué producir) no usa capacidad, como en Node; solo la secuenciación y el tablero. Requisito: un calendario base con sábado y domingo no laborables (Node los da por no laborables sin excepción).</p>
+</li>
+<li>
+<p><strong>Recálculo de las dos maneras.</strong> Campo de configuración «Recalcular al cambiar un pedido de ensamblado» (por defecto No).</p>
+<ul>
+<li>Sí: un suscriptor a Assembly Header (insert/modify/delete, solo tipo Order y almacén de la configuración) recalcula el plan de ese producto.</li>
+<li>No: no se recalcula, pero se marca el plan como desactualizado.</li>
+<li>En ambos casos, cualquier cambio manual (pedidos de ensamblado o movimientos de producto posteriores al último cálculo) hace que las vistas avisen «Plan desactualizado: recalcule» en la cabecera. También el botón y la cola de proyectos.</li>
+</ul>
+</li>
+<li>
+<p><strong>Formato del producto a mano</strong> en la ficha (sin asignación automática por atributos en la v1). Excepción: la carga inicial (codeunit 53012) lo calcula una vez para los productos propios sin formato con los atributos de envase del Excel PLN-FORMATOS; los atributos no se guardan.</p>
+</li>
+<li>
+<p><strong>Propuesta de secuenciación común</strong>, no por usuario.</p>
+</li>
+</ol>
+<p><strong>Convivencia con src.</strong> Si las dos extensiones están en la misma empresa, los suscriptores de src (recalcular MPS, elaboración automática de granel) también actúan sobre los pedidos de ensamblado que cree PLF. Probar PLF en otra empresa o con src desinstalada.</p>
+<hr />
+<h2 id="9-estado-del-bloque-0">9. Estado del bloque 0</h2>
+<p>Hecho el 22/12/2026. Compila con CodeCop, UICop y PerTenantExtensionCop: 0 errores, 0 avisos. JS validado de sintaxis.</p>
+<p><strong>Ficheros en <code>src_new\</code></strong></p>
+<table>
+<thead>
+<tr>
+<th>Fichero</th>
+<th>Objeto</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PLFConfiguracion.Table.al / .Page.al</td>
+<td>table 53000 / page 53000 PLF Configuracion (<code>LeerConfiguracion()</code>; grupos General, Plan, Previsión, Secuenciación, «Ajustes avanzados», «Últimos cálculos»)</td>
+</tr>
+<tr>
+<td>PLFFormato.Table.al / PLFFormatos.Page.al</td>
+<td>table 53001 / page 53001 (la línea se relaciona con <code>PLF Linea</code>)</td>
+</tr>
+<tr>
+<td>PLFSemanaTemporada.Table.al / PLFSemanasTemporada.Page.al</td>
+<td>table 53002 / page 53002</td>
+</tr>
+<tr>
+<td>PLFPrevisionSemanal.Table.al / PLFPrevisionesSemanales.Page.al</td>
+<td>table 53003 / page 53003 (no editable)</td>
+</tr>
+<tr>
+<td>PLFAjustePrevision.Table.al / PLFAjustesPrevision.Page.al</td>
+<td>table 53004 / page 53004</td>
+</tr>
+<tr>
+<td>PLFPlanSemanal.Table.al</td>
+<td>table 53005</td>
+</tr>
+<tr>
+<td>PLFFabricacion.Table.al</td>
+<td>table 53006</td>
+</tr>
+<tr>
+<td>PLFHuecoLinea.Table.al</td>
+<td>table 53007 (<code>TableType = Temporary</code>)</td>
+</tr>
+<tr>
+<td>PLFNecesidadMaterial.Table.al</td>
+<td>table 53008 (<code>TableType = Temporary</code>)</td>
+</tr>
+<tr>
+<td>PLFConsumoMaterial.Table.al / PLFDetalleMaterial.Page.al</td>
+<td>table 53009 (<code>TableType = Temporary</code>) / page 53006 con <code>Cargar(var TempConsumo)</code></td>
+</tr>
+<tr>
+<td>PLFSalidaDT.Table.al</td>
+<td>table 53011 PLF Salida DT (decisión 1)</td>
+</tr>
+<tr>
+<td>PLFProducto.TableExt.al</td>
+<td>tableextension 53000 (Item), procedimientos implementados</td>
+</tr>
+<tr>
+<td>PLFCabEnsamblado.TableExt.al</td>
+<td>tableextension 53001 (Assembly Header), procedimientos implementados</td>
+</tr>
+<tr>
+<td>PLFFichaProducto.PageExt.al</td>
+<td>pageextension 53000 (Item Card)</td>
+</tr>
+<tr>
+<td>PLFTemporada, PLFAccionBajoPedido, PLFTipoFabricacion, PLFEstadoSecuenciacion, PLFOrigenFabricacion, PLFEstadoMaterial, PLFEjeAjuste, PLFPoliticaPlan (.Enum.al)</td>
+<td>enums 53000–53007</td>
+</tr>
+<tr>
+<td>PLFCalendario.Codeunit.al</td>
+<td>codeunit 53000, completa</td>
+</tr>
+<tr>
+<td>PLFMotorPrevision, PLFCalculoPlan, PLFSecuenciador, PLFGestionSecuenciacion, PLFCalculoMaterial (.Codeunit.al)</td>
+<td>codeunits 53001–53005, firmas con cuerpo vacío</td>
+</tr>
+<tr>
+<td>PLFVistaPlan, PLFVistaTablero, PLFVistaGraneles, PLFVistaInsumos (.Codeunit.al)</td>
+<td>codeunits 53006–53009: <code>Construir</code> devuelve el sobre de la semana; <code>Accion</code> vacía</td>
+</tr>
+<tr>
+<td>PLFVistaComun.Codeunit.al</td>
+<td>codeunit 53010 PLF Vista Comun, completa</td>
+</tr>
+<tr>
+<td>PLFPlanificador.Page.al</td>
+<td>page 53005 PLF Planificador (UserControlHost, UsageCategory Tasks)</td>
+</tr>
+<tr>
+<td>PLFPlanificador.ControlAddIn.al</td>
+<td>controladdin «PLF Planificador»</td>
+</tr>
+<tr>
+<td>PLFPlanificador.PermissionSet.al</td>
+<td>permissionset 53000 PLF Planificador</td>
+</tr>
+<tr>
+<td>controladdin\nucleo.js, inicio.js, planificador.css</td>
+<td>núcleo completo</td>
+</tr>
+<tr>
+<td>controladdin\plan.js, tablero.js, graneles.js, insumos.js</td>
+<td>vistas mínimas («pendiente»)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Añadido o cambiado respecto a las secciones 4–7</strong></p>
+<ul>
+<li>Enum 53007 <strong>PLF Politica Plan</strong> (Cobertura, Stock fijo, Bajo pedido, Compra): campo <code>Politica</code> del plan semanal, para el <code>politica</code> del JSON de Plan.</li>
+<li>Tabla 53011 <strong>PLF Salida DT</strong> (<code>&quot;No. Producto&quot;</code>, <code>Lunes</code>, <code>Cantidad</code> con SIFT). La venta propia no se guarda: sale de los movimientos de producto. El código del producto en la distribuidora y si está de alta están en las <strong>referencias de producto</strong> de BC (tipo Cliente, «Cliente DT» de la configuración; de baja = fecha final pasada); la tabla 53010 y la página 53007 propias se eliminaron el 23/12/2026.</li>
+<li>Configuración: además de la sección 6, <code>&quot;Cliente DT&quot;</code>, <code>&quot;Recalcular Al Cambiar&quot;</code> (por defecto No) y <code>&quot;Plan Desactualizado&quot;</code> (sistema; para marcar el plan cuando un pedido de ensamblado cambia y no se recalcula, decisión 3, también al borrar, que no deja rastro).</li>
+<li>Las semanas se guardan por <strong>lunes</strong> (<code>Date</code>), no por clave año·semana: <code>PLF Prevision Semanal</code>, <code>PLF Plan Semanal</code>, <code>PLF Salida DT</code>. El ajuste usa <code>&quot;Desde Fecha&quot;</code>/<code>&quot;Hasta Fecha&quot;</code> (cualquier día de la semana; vacía = sin fin).</li>
+<li>Codeunit 53010 <strong>PLF Vista Comun</strong>: el sobre común (sección 5) y las fechas aaaa-mm-dd, para que las cuatro vistas no lo repitan.</li>
+<li><code>PLF Calendario</code>: añadidas <code>LunesDeClave(Clave)</code> y <code>EtiquetaSemana(Fecha)</code>; <code>Lineas</code> renombra su parámetro a <code>ListaLineas</code> (no puede llamarse como el método). <code>Lineas</code> lee <code>PLF Linea</code> (la longitud del código la comprueba la tabla). <code>DiasHabilesSemana</code> devuelve como mínimo 1.</li>
+<li>Vistas: <code>Accion(IdAccion: Text; Clave: Text): Text</code> devuelve el mensaje que la página manda a <code>MostrarMensaje</code> (tipo ok). <code>PLF Vista Tablero.Mover(...)</code> devuelve los avisos como <code>JsonArray</code>.</li>
+<li><code>PLF Motor Prevision</code>: <code>ImportarSalidasDT()</code> e <code>ImportarEstadoDT()</code> sin parámetros (piden el fichero).</li>
+<li><code>PLFFiltrarAbiertas</code> filtra Order, almacén, <code>&quot;Remaining Quantity (Base)&quot;</code> &gt; 0 y <code>&quot;Due Date&quot;</code> desde max(DesdeFecha, WorkDate) hasta HastaFecha (vacía = sin fin).</li>
+</ul>
+<p><strong>Notas para los bloques</strong></p>
+<ul>
+<li><code>PLF Fabricacion</code>: <code>Fecha</code> es la fecha en que consume material (día, vencimiento o lunes) y <code>&quot;Orden Cola&quot;</code> el orden dentro de esa fecha (clave <code>Cola</code>); <code>Dia</code> solo se rellena si tiene día. Clave <code>LineaDia</code> con SIFT de <code>Minutos</code>.</li>
+<li>Contrato JS: el núcleo pinta pestañas, cabecera (plan calculado, modo oscuro), aviso de desactualizado, barra (anterior/etiqueta/siguiente, fecha, Hoy, y las <code>acciones</code> del JSON) y mensajes/avisos. Las acciones con <code>requiereSeleccion</code> mandan <code>PLF.seleccion()</code>; las demás mandan clave vacía. Utilidades para las vistas: <code>PLF.el</code>, <code>PLF.numero</code>, <code>PLF.leerFecha</code>, <code>PLF.textoFecha</code>, <code>PLF.elegir(clave)</code>, <code>PLF.seleccion()</code>, <code>PLF.accion(id, clave, textoEspera)</code>, <code>PLF.mover(clave, linea, dia, posicion)</code>, <code>PLF.redibujar()</code>. Clases comunes: <code>plf-vacio</code>, <code>plf-elegido</code>, <code>plf-punto</code> + <code>plf-mat-&lt;estado&gt;</code>.</li>
+<li>Arranque: <code>inicio.js</code> llama a <code>PLF.iniciar()</code>, que solo lanza <code>AlListo</code>: no se calcula nada hasta que se elige una pestaña («Elija una pestaña para empezar»). Si la pantalla se vuelve a montar (por ejemplo, al cerrar una ventana modal encima), <code>AlListo</code> devuelve lo último que tenía sin recalcular. La página guarda lo montado de cada pestaña y fecha (<code>DatosMontados</code>): volver a una pestaña o semana ya vista no recalcula; se vacía con cualquier acción que no sea de consulta (incluida «Actualizar», que ahora tienen las cuatro pestañas) y al mover. El tablero guarda en sus instancias de <code>PLF Calendario</code>, <code>PLF Gestion Secuenciacion</code> y <code>PLF Calculo Material</code> lo leído de BC (configuración, calendario, productos y formatos; stock, fichas de almacén, antelación de graneles, L.M. y líneas de los pedidos de ensamblado, que <code>PLF Calculo Material.LeerDatos</code> lee una vez con una lectura por tabla): mover solo vuelve a leer propuestas, plan y entradas (compras y pedidos de ensamblado). La página llama a <code>PLF Vista Tablero.Invalidar</code> (nuevas instancias) antes de cualquier acción que no sea de consulta, en cualquier pestaña, también «Actualizar» y antes de generar. Insumos guarda su cálculo de material en <code>PLF Vista Insumos</code> y lo reutiliza al cambiar de semana y en «Quién lo consume»; se recalcula con «Actualizar», con «Proponer compras» y tras cualquier acción en otra pestaña (<code>Invalidar</code>). <code>PLF Calculo Material.Calcular</code> muestra la ventana de <code>PLF Progreso</code> (leer, consumos por fabricación, reparto por componente); la página solo carga datos en <code>AlCambiarVista</code>/<code>AlNavegar</code>/<code>AlAccion</code>/<code>AlMover</code>. Las acciones que solo consultan (<code>PLF Vista Comun.SoloConsulta</code>: por qué, detalle de material, abrir, compras y pedidos) no vuelven a montar la pestaña: solo se enseña su mensaje.</li>
+</ul>
+<h3 id="9e1-pantallas-plan-e-insumos">9.E1 Pantallas Plan e Insumos</h3>
+<ul>
+<li><strong>Periodo = foco dentro del horizonte.</strong> Plan e Insumos enseñan todas las semanas del horizonte (<code>PLF Calculo Plan.ConstruirHorizonte</code>). <code>periodo</code> es la semana de la fecha pedida, llevada dentro del horizonte; <code>anterior</code>/<code>siguiente</code> mueven el foco una semana (vacíos en los extremos). La JS desplaza la parrilla hasta <code>periodo.desde</code> y la resalta.</li>
+<li><code>semanas[]</code> lleva también <code>temporada</code> en Insumos (mismo constructor que Plan).</li>
+<li><code>PLF Vista Plan</code> tiene dos procedimientos públicos que usa también <code>PLF Vista Insumos</code>: <code>SobreHorizonte(Vista, Fecha): JsonObject</code> (sobre + <code>semanas</code>) y <code>LeerClave(Clave, ExigirSemana, var NoProducto, var Lunes)</code> (clave <code>producto|lunes</code>). Si otra vista los necesita, conviene pasarlos a <code>PLF Vista Comun</code>.</li>
+<li>Claves: clic en una casilla = <code>producto|lunes</code>; clic en la cabecera de la fila = <code>producto|</code> (sirve para <code>abrirpedidos</code>, <code>detalle</code> de todo el horizonte y <code>abrircompras</code>; <code>cancelarsemana</code> y <code>porque</code> piden semana).</li>
+<li><code>recalcularprevision</code> pregunta (Confirm) si recalcula también el plan; Sí = previsión y plan, No = solo previsión.</li>
+<li>Insumos: <code>primeraFalta</code> = primera semana con <code>neta</code> &gt; 0 y <code>fechaPedido</code> la de esa semana. No salen los graneles (<code>Es Granel</code>) ni los productos propios. <code>detalle</code> recalcula el material y abre <code>PLF Detalle Material</code> filtrado por componente (y semana); <code>abrircompras</code> abre «Líneas de compra» (pedido, producto, almacén, pendiente &gt; 0). <code>abrirpedidos</code> abre «Pedidos de ensamblado» del producto en el almacén.</li>
+<li>JS: <code>plan.js</code> define utilidades que reutiliza <code>insumos.js</code> (se carga antes): <code>PLF.parrilla(opciones)</code> (tabla fila × semana con cabecera y dos columnas fijas, selección, doble clic y memoria de desplazamiento), <code>PLF.buscador</code>, <code>PLF.casa</code>, <code>PLF.leyenda</code>, <code>PLF.escapar</code>. Estilos en <code>planificador.css</code>, bloques «Plan» e «Insumos».</li>
+</ul>
+<h3 id="9a-bloque-a-previsión">9.A Bloque A: Previsión</h3>
+<p>Hecho el 22/12/2026. Compila sin avisos. Ficheros: <code>PLFMotorPrevision.Codeunit.al</code>, <code>PLFVentasProducto.Query.al</code> (nueva), páginas 53003, 53004 y 53007, y métodos de las tablas 53004, 53010 y 53011.</p>
+<ul>
+<li><strong>Historia</strong>: venta semanal de los productos del universo desde «Semanas historia» atrás hasta la semana pasada, en una temporal de <code>PLF Prevision Semanal</code> («Base Propia» = venta propia de la query, sin el «Cliente DT»; «Base DT» = <code>PLF Salida DT</code>). Semanas negativas a 0. La línea con producto vacío es el grupo (suma del universo, los dos lados).</li>
+<li><strong>Por lado</strong> (propio y DT, cada uno con su serie): nivel, tendencia (bloques de 52 semanas, solo si ya vendía al empezar el bloque y la historia llega) y perfil = venta / días hábiles de cada semana del año móvil vivida; las no vividas, peso medio. Cada semana prevista toma el peso de la semana del año móvil con su misma clave de perfil (<code>ClavePerfil</code>) o, si no está, de su mismo número de semana. Cuota = peso · hábiles / Σ del año ISO, mezclada con el grupo salvo cero propio.</li>
+<li><strong>Ajustes</strong>: <code>PLF Ajuste Prevision.BuscarVigente</code> (eje más concreto, vigencia, lado; a igual eje, el nº mayor). Factor × base, o «Cantidad anual» repartida con el perfil del grupo del año. DT de baja o sin correspondencia → lado DT a 0.</li>
+<li>Las semanas son las de <code>PLF Calculo Plan.ConstruirHorizonte</code> (una sola definición del horizonte). Se borra toda <code>PLF Prevision Semanal</code> y se vuelve a escribir; «Previsión calculada el» al terminar.</li>
+<li><strong>Excel DT</strong> (como en src): hoja «Historico de salidas» (<code>CalendarYearWeek</code>, <code>Cod_prod_AND</code>, <code>Salidas_DT</code>; cada semana del Excel va a la ISO de su primer día; reemplaza el rango del fichero; no importa la semana en curso ni futuras; semana mal escrita o fila repetida rechazan el fichero) . Los productos de la distribuidora no se importan: son las referencias de producto (Item Reference) de tipo Cliente del «Cliente DT»; de alta = referencia vigente hoy (<code>Item.PLFDeAltaEnDT</code>). «Productos de la distribuidora» en Previsiones semanales las abre (<code>PLF Motor Prevision.AbrirProductosDT</code>). Stock: hoja «Paletizados_StockProdAcab» (<code>RefProdAcabadoAND</code>, <code>InventarioBotellas DT</code>, en unidad base), como en Node; celda vacía no cambia el producto, 0 sí; se exporta en el mismo formato (<code>PLF Motor Prevision.ImportarStockDT</code>/<code>ExportarStockDT</code>, acciones en Previsiones semanales).</li>
+<li><strong>Procedimientos públicos nuevos</strong>: <code>PLF Motor Prevision.RecalcularConfirmando(): Text</code> (pregunta explicando Sí/No y devuelve el mensaje; lo usan las páginas y puede usarlo <code>recalcularprevision</code> de la Vista Plan); <code>PLF Ajuste Prevision.BuscarVigente(NoProducto; Familia; Lunes; EsDT): Boolean</code>; <code>Item.PLFDeAltaEnDT(ClienteDT): Boolean</code>, <code>PLFGuardarReferenciaDT(ClienteDT; CodProductoDT; EstaDeAlta)</code> y <code>PLFFiltrarReferenciasDT</code>; <code>PLF Salida DT.Sumar(NoProducto; LunesSemana; Cantidad)</code>.</li>
+<li><strong>Cambio en la tabla 53004</strong>: <code>Codigo</code> relaciona con <code>Item</code> o <code>&quot;Familia Producto&quot;</code> según el eje y se valida (vacío en Todos); cambiar el eje vacía el código; «hasta» no puede ser anterior a «desde».</li>
+</ul>
+<h3 id="9b-bloque-b-plan-mps">9.B Bloque B: Plan (MPS)</h3>
+<p>Hecho el 22/12/2026. <code>PLFCalculoPlan.Codeunit.al</code> compila sin avisos; las páginas 53001 y 53002 no cambian (los ToolTip están en sus tablas).</p>
+<ul>
+<li><strong>Cálculo por producto</strong>: el plan del producto se borra y se vuelve a escribir; antes se guardan sus semanas canceladas en una temporal y se reponen. <code>RecalcularTodo</code> hace lo mismo para todos (los productos que salen del universo pierden su plan) y anota «Plan calculado el» con la hora de <strong>antes</strong> de calcular y quita «Plan desactualizado».</li>
+<li><strong>Previsión anual</strong> (bajo pedido automático y lote mínimo) = <code>CalcSums</code> de <code>PLF Prevision Semanal</code> en las semanas del horizonte, como Node (<code>previsionAnual</code>). Bajo pedido automático solo si el límite del formato es &gt; 0.</li>
+<li><strong>Stock fijo</strong> = <code>&quot;Reordering Policy&quot;</code> Fixed Reorder Qty. <strong>y</strong> <code>&quot;Reorder Quantity&quot;</code> &gt; 0.</li>
+<li>Orden por semana: se compra → cancelada → stock fijo → bajo pedido → cobertura. La cancelada se respeta en todas las reglas (también bajo pedido); el pedido de ensamblado manual no anula el stock fijo.</li>
+<li>Seguridad y cobertura: las semanas con decimales se redondean hacia arriba; la suma se hace con <code>CalcSums</code> sobre una copia compartida de la temporal del producto.</li>
+<li>«Detalle propuesta» lleva la regla y sus cantidades, y si la semana tiene pedidos de ensamblado lo añade (son lo que cuenta para el stock).</li>
+<li><strong>Decisión 3</strong>: suscriptores a Assembly Header (insert, modify —también el producto/almacén anterior si cambian— y delete) en la propia codeunit. Con «Recalcular al cambiar» recalcula el producto y, si el plan estaba al día sin contar ese pedido de ensamblado, adelanta «Plan calculado el»; si no, marca «Plan desactualizado». Lleva <code>InherentPermissions</code> sobre las tablas PLF para no bloquear a quien edita pedidos de ensamblado sin el permission set del planificador (probar con un usuario sin él).</li>
+<li><code>Desactualizado()</code>: marca, nunca calculado, pedido de ensamblado del almacén con <code>SystemModifiedAt</code> posterior o último movimiento de producto del almacén (<code>FindLast</code> por la clave) con <code>SystemCreatedAt</code> posterior.</li>
+<li>La fabricación vencida no la da esta codeunit: ya la suma <code>PLF Vista Plan</code>.</li>
+</ul>
+<h3 id="9d-bloque-d-material">9.D Bloque D: Material</h3>
+<p>Hecho el 22/12/2026 (<code>PLFCalculoMaterial.Codeunit.al</code>, <code>PLFDetalleMaterial.Page.al</code>). Compila sin avisos en estos ficheros.</p>
+<ul>
+<li><code>Calcular</code>: si <code>TempFabricacion</code> llega vacía la carga con <code>CargarFabricaciones(Desde, Hasta)</code>. El cálculo empieza en max(<code>DesdeFecha</code>, hoy): para que el saldo sea real hay que pasar hoy. Pone en cada fabricación <code>Fecha</code> (como pronto ese primer día) y <code>&quot;Orden Cola&quot;</code> (elaboraciones, pedidos de ensamblado, propuestas, pendiente; dentro, <code>&quot;Orden Dia&quot;</code>), así que <code>&quot;Orden Cola&quot;</code> lo decide este bloque.</li>
+<li><strong>Elaboraciones propuestas</strong>: se añaden a <code>TempFabricacion</code> como <code>Tipo</code> = Propuesta, <code>&quot;Es Elaboracion&quot;</code> = true, sin línea ni día, <code>Fecha</code> = fecha de inicio, <code>Lunes</code> = semana de la necesidad. Las vistas del tablero deben filtrarlas (<code>&quot;Es Elaboracion&quot;</code>). Su consumo de componentes va a <code>TempConsumo</code> como el de cualquier fabricación. Cada <code>Calcular</code> borra las de la pasada anterior.</li>
+<li>Niveles: fila por componente en una temporal de <code>PLF Necesidad Material</code> con fecha vacía; L.M. leídas una vez en una temporal de <code>BOM Component</code>; ciclos cortados con la ruta en curso. Los productos propios no son componentes del cálculo (su demanda es su fabricación). Fabricable en <code>PLF Necesidad Material</code> = producto propio o granel con L.M.</li>
+<li>Por día del componente: <code>&quot;Existencias Inicio&quot;</code>, <code>Neta</code> = bruta + seguridad − (inicio + recepciones + producción), <code>Saldo</code> = inicio + recepciones + producción + a elaborar − bruta. Compras atrasadas cuentan el primer día. <code>Produccion</code> = elaboraciones abiertas del granel. En granel con elaboración abierta ese día la propuesta no sube a la cantidad mínima (solo múltiplo). <code>Sobrante</code> (menor exceso sobre la seguridad desde la primera elaboración abierta, tope lo abierto) va en la <strong>última</strong> fila del granel.</li>
+<li>Semáforo: cola por día con físico (verde), compras llegadas <strong>antes</strong> del día y no usadas (naranja), granel propuesto ese día (lila), resto (rojo). Estado de la fabricación = peor de sus consumos; sin consumos = «Sin L.M.».</li>
+<li><code>ResumenSemanal</code>: solo filas con <code>Fabricable</code> = false (incluye graneles que se compran: la vista decide). A pedir por semana con mínimo y múltiplo; lo pedido suma al stock de las semanas siguientes. <code>&quot;Fecha Pedido&quot;</code> = <code>FechaPedido</code> del primer día de la semana en que el saldo baja de la seguridad.</li>
+<li><code>CrearElaboraciones</code> respeta los filtros de <code>TempNecesidad</code> (para crear solo <code>granel|fecha</code>): si ese día ya hay una elaboración abierta del granel le suma la cantidad (<code>Validate(Quantity)</code>); si no, <code>CrearPedidoEnsamblado(granel, cantidad, día, '', 0)</code>. Confirm con Sí/No explicados.</li>
+<li>Página 53006: nueva sobrecarga <code>Cargar(var TempConsumo; var TempFabricacion)</code> que enseña tipo, pedido de ensamblado y producto de la fabricación de cada línea. Usarla en los <code>detalle</code> de Graneles, Insumos y Tablero.</li>
+</ul>
+<h3 id="9e2-pantallas-tablero-y-graneles">9.E2 Pantallas Tablero y Graneles</h3>
+<p>Hecho el 22/12/2026: codeunits 53007 y 53008, <code>tablero.js</code>, <code>graneles.js</code> y los bloques <code>/* Tablero */</code> y <code>/* Graneles */</code> de <code>planificador.css</code>. Compila sin avisos en estos ficheros; JS validado.</p>
+<p><strong>Cambios y precisiones del contrato JSON</strong></p>
+<ul>
+<li>Tablero, <code>dias[]</code>: los no laborables solo salen si tienen fabricaciones. <code>etiqueta</code> = «lun 22/12».</li>
+<li>Tablero, <code>celdas[].avisos[]</code>: textos (no objetos): capacidad superada, fabricaciones sin capacidad, nº de cambios de formato y nº de limpiezas (cambio de granel o granel desconocido) en el orden del día.</li>
+<li>Tablero, <code>tarjetas[]</code>: van ordenadas por línea, día y orden; <code>dia</code> vacío = columna «Pendiente de día»: propuestas sin día de la semana vista (por <code>Fecha</code>, el lunes de la semana en que se desprogramaron o su semana del plan) y pedidos de ensamblado sin día (<code>Assembly Header.&quot;PLF Sin Dia&quot;</code>, como las FI con <code>dia_asignado = 0</code> de Node). Cualquier tarjeta con día se puede soltar en «Pendiente de día»: el pedido de ensamblado pasa a vencer el último laborable de su semana, pierde el orden y no ocupa capacidad; toma el material ese día detrás de los que tienen día (Node: final de su semana). Al soltarlo en un día vuelve a tener día. Doble clic en una tarjeta: la página «Detalle de material» de esa fabricación (lo que consume y con qué se cubre) con, arriba, por qué se fabrica esa cantidad (el «Por qué» del plan de cada semana que junta). <code>tarde</code> solo en propuestas colocadas después de su semana. Los pedidos de ensamblado vencidos no salen (no entran en las fabricaciones).</li>
+<li>Tablero, <code>sinColocar[{clave, tipo, producto, descripcion, cantidad, tipoMotivo, motivo, lineaFormato}]</code>: lo de la semana que no va a ninguna celda. <code>tipoMotivo</code> es el caption del enum 53012 <code>PLF Motivo Sin Colocar</code> (formato sin línea, línea del formato no válida, pedido con una línea que no es de embotellado, formato sin velocidad, sin minutos de línea esta semana, no cabe en un día, sin hueco esta semana) y <code>motivo</code> el detalle con las cifras: minutos que necesita (cantidad / botellas por hora), minutos útiles del mejor día y minutos libres de la línea del formato el día con más hueco desde mañana (útiles − tarjetas). «Sin capacidad» del secuenciador se precisa en: sin minutos (ningún día tiene minutos), no cabe en un día (necesita más que el mejor día) o sin hueco (cabría, pero los días ya están ocupados); si ahora hay un día con minutos libres suficientes, «ahora cabe» (al generar no cabía: generar o arrastrar). La pantalla los muestra en un panel a la derecha (botón «⚠ n» de la esquina; la leyenda va siempre visible encima de la rejilla), con cuántos hay de cada motivo; la acción «Detalle sin colocar» (consulta) abre la página 53011 <code>PLF Sin Colocar</code> con todas las cifras (exportable a Excel). Las cifras van en campos 60-65 de <code>PLF Fabricacion</code>, solo usados en temporal. Se pueden arrastrar a su línea para colocarlos a mano.</li>
+<li>Tablero, acciones: <code>crearpedidos</code> solo se envía si hay propuesta colocada. <code>abrir</code> de una propuesta enseña sus datos en un mensaje de BC; <code>porque</code> enseña <code>DetallePropuesta</code> de cada semana que junta la propuesta (de un pedido de ensamblado, la de su semana de vencimiento). <code>detallematerial</code> usa el cálculo de material de la última carga de la vista (la página guarda la instancia de la codeunit).</li>
+<li>Tablero: el semáforo de una propuesta se toma de <code>TempFabricacion.Get(nº propuesta)</code> (CargarFabricaciones conserva el número de la propuesta guardada).</li>
+<li>Graneles: <code>estado</code> = <code>hay</code> | <code>elaborar</code> | <code>tarde</code> (hay que elaborar y la fecha de inicio ya ha pasado) | <code>falta</code> (saldo negativo sin elaboración propuesta). Solo vienen los días con movimiento de cada granel; <code>sobrante</code> = suma de la semana. <code>stock</code> = inventario actual en el almacén.</li>
+<li>Graneles, acciones: <code>crearelaboraciones</code> aparece dos veces (sin selección = todas las de la semana; con selección = la celda <code>granel|fecha</code>); <code>abrir</code> recibe <code>granel|fecha</code> (no el documento) y abre la lista de pedidos de ensamblado de ese granel con vencimiento ese día; <code>detalle</code> abre la página 53006 con los consumos del granel ese día.</li>
+<li>El material de ambas vistas se calcula desde hoy hasta el domingo de la semana vista; una semana pasada sale vacía.</li>
+</ul>
+<h3 id="9c-bloque-c-secuenciación">9.C Bloque C: Secuenciación</h3>
+<p>Hecho el 22/12/2026 (<code>PLFSecuenciador.Codeunit.al</code>, <code>PLFGestionSecuenciacion.Codeunit.al</code>). Compila sin avisos en estos ficheros.</p>
+<ul>
+<li><strong>Cambio compartido</strong>: <code>PLF Fabricacion</code> tiene una clave nueva <code>Prioridad</code> (<code>Puntuacion</code>, <code>&quot;No. Mov.&quot;</code>) para colocar de mayor a menor puntuación con <code>SetAscending</code>.</li>
+<li><code>PLF Secuenciador</code> (sin base de datos; la configuración llega por parámetro): <code>Secuenciar(var TempFabricacion; var TempHueco; Configuracion)</code>, <code>CalcularMinutos(Cantidad; BotellasHora; ConMinimo; Configuracion)</code> (0 sin velocidad; sin mínimo para pedidos de ensamblado) y <code>Ocupar(var TempHueco; TempFabricacion; Configuracion): Integer</code> (suma minutos y, si no es pedido de ensamblado, el cambio de formato/limpieza contra el formato del bloque; la primera con formato fija <code>Formato Bloque</code>/<code>Granel Bloque</code>; devuelve el orden en el día). <code>PLF Gestion Secuenciacion.OcuparHuecos</code> ocupa primero los pedidos y después las propuestas.</li>
+<li><strong>Orden en la celda único</strong> para pedidos de ensamblado (<code>PLF Orden Dia</code>) y propuestas (<code>Orden Dia</code>). <code>Mover</code> renumera la celda 1..n con la movida en <code>Posicion</code> (desde 0); solo a la línea del formato del producto (si no, error). Avisos: día pasado, propuesta más tarde que su semana, línea sin capacidad o capacidad superada (con cambios y limpiezas). Mover un pedido de ensamblado valida <code>&quot;Due Date&quot;</code> (el plan queda desactualizado por la decisión 3).</li>
+<li><code>GenerarPropuesta</code> pregunta si ya hay propuesta (se pierde lo movido a mano). <code>CrearPedidosPropuesta</code> crea con el orden de la propuesta, recalcula el plan de esos productos (si «Recalcular al cambiar» está activo ya lo hace el suscriptor) y borra toda la propuesta; lo que no tenía día vuelve a ser pendiente del plan. <code>CrearPedidoEnsamblado</code> con <code>OrdenDia</code> = 0 y línea lo pone al final de la celda.</li>
+<li><code>CargarFabricaciones</code> vacía <code>TempFabricacion</code> y carga: la propuesta guardada (con día por su día; <strong>sin día también</strong>, por <code>Fecha</code> = lunes de la semana en que está pendiente, con su motivo en <code>Estado</code>), conservando su <code>&quot;No. Mov.&quot;</code>; los pedidos de ensamblado abiertos no vencidos (embotellados y elaboraciones) y, salvo que se pida sin él (Insumos por defecto), lo pendiente del plan que la propuesta no cubre, numerados detrás de la última propuesta. La cobertura: la suma de la propuesta del producto (<code>CalcSums</code>) se descuenta de sus semanas pendientes desde la actual, en orden. Lo que no tiene día lleva <code>Fecha</code> = lunes, y no antes de <code>DesdeFecha</code>. <code>&quot;Orden Cola&quot;</code>: elaboración 0, pedido de ensamblado <code>PLF Orden Dia</code> + 1, propuesta y pendiente detrás del último pedido de ensamblado de su fecha.</li>
+</ul>
+<h3 id="9f-unión-de-los-bloques-22122026">9.F Unión de los bloques (22/12/2026)</h3>
+<p>Compila todo junto (45 ficheros AL): 0 errores, 0 avisos con CodeCop, UICop y PerTenantExtensionCop. JS validado.</p>
+<ul>
+<li><strong>Sobre del horizonte y clave producto|lunes</strong> pasan de <code>PLF Vista Plan</code> a <code>PLF Vista Comun</code> (<code>SobreHorizonte</code>, <code>LeerClave</code>), que es donde viven las piezas comunes de las vistas.</li>
+<li><strong>Recalcular previsión</strong> desde el Plan usa <code>PLF Motor Prevision.RecalcularConfirmando</code>, la misma pregunta que en las páginas de previsión. Mientras recalcula muestra la ventana de <code>PLF Progreso</code> (codeunit 53013, reutilizable para cualquier proceso largo): paso, barra, hechos de total, tiempo que lleva y estimación de lo que queda por el ritmo del paso; sin interfaz no hace nada. La usan también «Recalcular plan» (<code>PLF Calculo Plan.RecalcularTodo</code>: preparar y producto a producto) y «Generar propuesta» (<code>GenerarPropuesta</code>: leer el plan, preparar productos, capacidad, colocar fabricación a fabricación en <code>PLF Secuenciador.Secuenciar</code>, guardar). En la carga del Tablero (<code>ProponerSemana</code>) no se abre. Al preparar los grupos, «falta para pedidos de venta» solo se calcula de los que tienen formato. Ya no recalcula el plan a la vez: el plan queda «desactualizado» y se recalcula con su acción.</li>
+<li><strong>Plan desactualizado</strong> también cuando «Previsión calculada el» es posterior a «Plan calculado el».</li>
+<li><strong>Previsión y horizonte:</strong> el motor escribe la previsión de las semanas del horizonte (<code>PLF Calculo Plan.ConstruirHorizonte</code>). Como en Node (<code>sumarPrevision</code>), las semanas de seguridad y de cobertura se cortan en la última semana del horizonte.</li>
+<li><strong>Insumos</strong> incluye los graneles que se compran (sin L.M.); solo quita los productos propios. El detalle usa <code>Cargar(TempConsumo, TempFabricacion)</code> y dice qué pedido de ensamblado o elaboración consume.</li>
+<li><strong>Tablero:</strong> las elaboraciones propuestas por el cálculo de material no salen como tarjetas (el tablero lee las propuestas de la tabla, no de la temporal).</li>
+<li><strong>Pedido de ensamblado manual</strong> (Fran, 22/12/2026): cuenta igual que cualquier otro, en el plan y en el material. Se quita la regla que cancelaba las propuestas de las semanas anteriores a un pedido de ensamblado manual. El origen solo se usa para enseñarlo en el tablero.</li>
+<li><strong>Pedidos de ensamblado abiertos con fecha pasada</strong> (Fran, 22/12/2026): no cuentan ni en el plan ni en el material ni en el tablero; solo se enseñan como «Fab. vencida» en el Plan.</li>
+<li><strong>Perfil y área de trabajo</strong> (22/12/2026): perfil «PLF PLANIFICADOR FABRICA» con la página 53008 «PLF Planificador RC». Arriba, el planificador (Plan, Tablero, Graneles, Insumos), las previsiones y los pedidos de ensamblado; debajo, consultar y configurar; acciones «1. Recalcular previsión» y «2. Recalcular plan». <code>PLF Motor Prevision</code> al ejecutarla un usuario pregunta antes de sustituir la previsión; desde la cola de proyectos recalcula sin preguntar.</li>
+</ul>
+<h3 id="carga-inicial-codeunit-53012-plf-configuracion-inicial">Carga inicial (codeunit 53012 PLF Configuracion Inicial)</h3>
+<ul>
+<li>
+<p><strong>Exportar configuración inicial</strong>: un JSON con la misma forma que el de la extensión anterior (<code>tablas</code> → <code>id</code> y <code>registros</code> por nº de campo, valores en formato XML), así que lo vuelve a leer «Importar configuración inicial», aquí o en otra empresa. <strong>Regla (Fran, 23/12/2026): va todo lo que es configuración inicial o afecta a los cálculos</strong>; al crear una tabla o un campo así, o al leer un campo nuevo de BC en un cálculo, añadirlo en el mismo cambio. Tablas y campos salen de <code>TablasConfiguracion</code> y <code>CamposTabla</code>, las mismas al exportar y al importar; el orden de las tablas es el de importación (lo que otra tabla valida va antes).</p>
+<table>
+<thead>
+<tr>
+<th>Qué</th>
+<th>Tabla</th>
+<th>Qué va</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Calendario</td>
+<td>Base Calendar, Base Calendar Change, Customized Calendar Change</td>
+<td>Todo</td>
+</tr>
+<tr>
+<td></td>
+<td>Company Information</td>
+<td>Calendario base</td>
+</tr>
+<tr>
+<td></td>
+<td>Location</td>
+<td>El almacén de la configuración: calendario base y tiempos de manipulación de entrada y salida</td>
+</tr>
+<tr>
+<td>Plazos</td>
+<td>Inventory Setup</td>
+<td>Plazo de seguridad por defecto y tiempos de manipulación</td>
+</tr>
+<tr>
+<td></td>
+<td>Vendor</td>
+<td>Plazo y calendario base</td>
+</tr>
+<tr>
+<td>Planificador</td>
+<td>PLF Configuracion, PLF Linea, PLF Formato, PLF Semana Temporada, PLF Ajuste Prevision</td>
+<td>Todos los campos, menos el estado (últimos cálculos, «Plan desactualizado») y el nº automático de los ajustes (se reconocen por eje, código, fechas y venta)</td>
+</tr>
+<tr>
+<td>Productos</td>
+<td>Item</td>
+<td>Todos: clase, estado, tipo de familia, bloqueado, sistema de reposición, proveedor, directiva, punto y cantidad de pedido, stock de seguridad, cantidad mínima, múltiplo, plazo, plazo de seguridad y los campos PLF</td>
+</tr>
+<tr>
+<td></td>
+<td>Stockkeeping Unit</td>
+<td>Del almacén de la configuración: los mismos parámetros que el producto</td>
+</tr>
+<tr>
+<td></td>
+<td>Item Vendor</td>
+<td>Plazo</td>
+</tr>
+<tr>
+<td></td>
+<td>Item Reference</td>
+<td>Las del cliente distribuidora (código DT, fechas inicial y final)</td>
+</tr>
+</tbody>
+</table>
+<p>Al importar: se busca cada registro por su clave y solo se escribe lo que cambia. Productos, proveedores, almacén, empresa y configuración de inventario solo se actualizan; fichas de almacén y proveedores de producto se crean si el producto existe. Los campos de BC se validan (en el orden de la lista); las tablas del planificador se copian tal cual. No van las L.M. (son la definición del producto) ni los movimientos (histórico, stock, pedidos).</p>
+</li>
+<li>
+<p>Lee los Excel de paquetes RapidStart de la extensión anterior sin tocarlos. Cada hoja se reconoce por A1 (paquete) y C1 (tabla); las columnas, por la cabecera de la fila 3. Hojas desconocidas se saltan; un error no deja nada importado.</p>
+</li>
+<li>
+<p><strong>PLN-FORMATOS</strong>, hoja 52001: crea o actualiza <code>PLF Formato</code> (código, descripción, línea, botellas/hora, semanas de seguridad y cobertura alta/baja, fabricaciones al año, límite de bajo pedido). Da de alta en <code>PLF Linea</code> las líneas que no existen (sin minutos) y dice cuántas. Hoja 27 (atributo de envase de botellas y cajas): solo en memoria. Con las dos, a cada producto propio <strong>sin</strong> formato se le pone el formato cuya pareja botella-caja casa con los componentes de su L.M. Como el Excel no dice qué componente es botella y cuál caja, casa si un componente tiene el atributo de botella y otro distinto el de caja (formato sin caja: la L.M. tiene un solo componente con atributo). Si casan varios formatos no se asigna (se cuentan como dudosos). Hoja 52018 (atributos): no se usa.</p>
+</li>
+<li>
+<p><strong>PLN-BAJOPEDIDO</strong>: <code>Item.&quot;PLF Accion Bajo Pedido&quot;</code> («Forzar bajo pedido» → Forzada, «Excluir de bajo pedido» → Excluida, «Automático» → Automática).</p>
+</li>
+<li>
+<p><strong>PLN-STOCKFIJO</strong>: <code>Item.&quot;Reordering Policy&quot;</code>, <code>&quot;Reorder Point&quot;</code>, <code>&quot;Reorder Quantity&quot;</code> con <code>Validate</code>.</p>
+</li>
+<li>
+<p><strong>ConfiguracionPlanificador.json</strong> (acción «Descargar configuración base» de la Configuración MPS antigua; registros por nº de campo en formato XML): 52000 Config. MPS → almacén (70), horizonte, semanas por defecto, minutos de línea por día (50–56) y ajustes de secuenciación (los minutos se redondean). 52006 Config. Prevision → cliente DT, años de histórico × 52 = semanas de historia, tendencia, perfil del grupo y Pascua. 52001 Formato → igual que la hoja del Excel (misma rutina <code>GuardarFormato</code>). 52002 Semana Temporada → <code>PLF Semana Temporada</code>. Se valida cada campo.</p>
+</li>
+</ul>
+</body></html>

@@ -52,7 +52,7 @@
      Un clic en la cabecera de fila elige «clave|»; en una casilla, «clave|lunes». */
   PLF.parrilla = function (o) {
     var m = memoria[o.nombre] || (memoria[o.nombre] = {});
-    var marco = PLF.el('div', 'plf-parrilla-marco');
+    var marco = PLF.el('div', 'plf-parrilla-marco plf-ajustar-alto');
     var rotulos = '<div>' + o.rotulos.map(escapar).join('</div><div>') + '</div>';
     var h = ['<table class="plf-parrilla"><thead><tr><th class="plf-fija plf-fija-1">', escapar(o.titulo),
       '</th><th class="plf-fija plf-fija-2"></th>'];
@@ -99,8 +99,10 @@
       m.izquierda = marco.scrollLeft;
     });
 
-    // Al cambiar de semana se lleva la semana a la vista; si no, se vuelve donde estaba.
+    // Al cambiar de semana se lleva la semana a la vista; si no, se vuelve donde estaba. Antes, el
+    // marco toma su alto (también el que se rehace al buscar).
     setTimeout(function () {
+      PLF.ajustarAlto();
       marco.scrollTop = m.arriba || 0;
       if (m.foco === o.foco) {
         marco.scrollLeft = m.izquierda || 0;
@@ -148,7 +150,7 @@
 
   // ---------- Vista Plan ----------
 
-  var politicas = { cobertura: 'Cobertura', stockFijo: 'Stock fijo', bajoPedido: 'Bajo pedido', compra: 'Se compra' };
+  var politicas = { cobertura: 'Cobertura', stockfijo: 'Stock fijo', bajopedido: 'Bajo pedido', compra: 'Se compra' };
   var busqueda = '';
 
   function numeroOVacio(valor) {
@@ -210,7 +212,7 @@
       rotulos: ['Previsión', 'Ped. ensamblado', 'Propuesta', 'Stock inicio'],
       filas: filas,
       celda: celdaPlan,
-      dobleClic: { accion: 'porQue', texto: 'Por qué…' },
+      dobleClic: { accion: 'porque', texto: 'Por qué…' },
       vacio: (datos.productos || []).length ? 'Ningún producto casa con la búsqueda.' : 'No hay plan calculado: pulse «Recalcular plan».'
     });
   }

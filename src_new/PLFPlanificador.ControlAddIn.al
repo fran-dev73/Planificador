@@ -9,6 +9,7 @@ controladdin "PLF Planificador"
     Scripts = 'src_new/controladdin/nucleo.js',
         'src_new/controladdin/plan.js',
         'src_new/controladdin/tablero.js',
+        'src_new/controladdin/elaboraciones.js',
         'src_new/controladdin/graneles.js',
         'src_new/controladdin/insumos.js';
     StartupScript = 'src_new/controladdin/inicio.js';

@@ -31,4 +31,8 @@ enum 53005 "PLF Estado Material"
     {
         Caption = 'Sin L.M.';
     }
+    value(5; Posible)
+    {
+        Caption = 'Posible si se termina el granel';
+    }
 }

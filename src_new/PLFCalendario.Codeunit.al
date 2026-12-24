@@ -1,14 +1,14 @@
 namespace AntonioNadal.PlanificadorFabrica;
 
-using Microsoft.Assembly.Document;
 using Microsoft.Foundation.Calendar;
 using Microsoft.Foundation.Company;
-using Microsoft.Projects.Resources.Resource;
+using Microsoft.Inventory.Location;
 
 /// <summary>
-/// Semanas ISO, días laborables (calendario base de la empresa), semanas del perfil de la previsión
-/// (días hábiles, Pascua y clave de perfil) y líneas de embotellado (recursos de BC) con sus
-/// minutos de cada día. Guarda en memoria lo leído: conviene usar una sola instancia por cálculo.
+/// Semanas ISO, días laborables (calendario de BC: el del almacén de la configuración o, si no tiene,
+/// el de la empresa, como los plazos de BC), semanas del perfil de la previsión
+/// (días hábiles, Pascua y clave de perfil), líneas de embotellado (PLF Linea) y los minutos que
+/// tienen cada día (de la configuración, iguales para todas). Guarda en memoria lo leído: conviene usar una sola instancia por cálculo.
 /// </summary>
 codeunit 53000 "PLF Calendario"
 {
@@ -17,6 +17,8 @@ codeunit 53000 "PLF Calendario"
         CambioCalendario: Record "Customized Calendar Change";
         GestionCalendario: Codeunit "Calendar Management";
         HabilesCache: Dictionary of [Date, Decimal];
+        LaborableCache: Dictionary of [Date, Boolean];
+        MinutosCache: Dictionary of [Date, Integer];
         CodCalendarioBase: Code[10];
         CalendarioLeido: Boolean;
         ConfiguracionLeida: Boolean;
@@ -72,15 +74,40 @@ codeunit 53000 "PLF Calendario"
     #region Días laborables
 
     /// <summary>
-    /// Si el día se trabaja según el calendario base de la empresa y sus cambios. Sin calendario
-    /// base, como en BC, todos los días son laborables.
+    /// Si el día se trabaja según el calendario base de BC y sus cambios: el del almacén de la
+    /// configuración si tiene; si no, el de la empresa. Sin calendario base, como en BC, todos los
+    /// días son laborables. Se guarda por día: BC recorre todos los cambios del calendario en cada
+    /// consulta.
     /// </summary>
-    procedure EsLaborable(Fecha: Date): Boolean
+    procedure EsLaborable(Fecha: Date) Laborable: Boolean
+    begin
+        if LaborableCache.Get(Fecha, Laborable) then
+            exit;
+        LeerCalendario();
+        Laborable := (CodCalendarioBase = '') or not GestionCalendario.IsNonworkingDay(Fecha, CambioCalendario);
+        LaborableCache.Add(Fecha, Laborable);
+    end;
+
+    /// <summary>
+    /// Qué calendario usa, para enseñarlo en pantalla. Devuelve si hay calendario base; sin él, BC
+    /// toma todos los días como laborables.
+    /// </summary>
+    procedure OrigenCalendario(var Texto: Text): Boolean
+    var
+        CalendarioAlmacenTxt: Label 'Calendario base %1 del almacén %2.', Comment = '%1 = calendario base, %2 = almacén';
+        CalendarioEmpresaTxt: Label 'Calendario base %1 de Información de empresa (el almacén %2 no tiene).', Comment = '%1 = calendario base, %2 = almacén';
+        SinCalendarioTxt: Label 'Ni el almacén %1 ni Información de empresa tienen calendario base: todos los días cuentan como laborables.', Comment = '%1 = almacén';
     begin
         LeerCalendario();
-        if CodCalendarioBase = '' then
-            exit(true);
-        exit(not GestionCalendario.IsNonworkingDay(Fecha, CambioCalendario));
+        case true of
+            CodCalendarioBase = '':
+                Texto := StrSubstNo(SinCalendarioTxt, Configuracion.Almacen);
+            CambioCalendario."Source Type" = CambioCalendario."Source Type"::Location:
+                Texto := StrSubstNo(CalendarioAlmacenTxt, CodCalendarioBase, Configuracion.Almacen);
+            else
+                Texto := StrSubstNo(CalendarioEmpresaTxt, CodCalendarioBase, Configuracion.Almacen);
+        end;
+        exit(CodCalendarioBase <> '');
     end;
 
     /// <summary>
@@ -94,6 +121,35 @@ codeunit 53000 "PLF Calendario"
             if EsLaborable(Dia) then
                 exit(Dia);
         exit(Fecha + 1);
+    end;
+
+    /// <summary>
+    /// La fecha si es laborable; si no, el laborable anterior más cercano en las dos semanas previas.
+    /// Si no hay ninguno, la misma fecha (el calendario estaría mal y no se desplaza).
+    /// </summary>
+    procedure AnteriorOIgualLaborable(Fecha: Date): Date
+    var
+        Dia: Date;
+    begin
+        for Dia := Fecha downto Fecha - 14 do
+            if EsLaborable(Dia) then
+                exit(Dia);
+        exit(Fecha);
+    end;
+
+    /// <summary>
+    /// El último día laborable de la semana de la fecha. Sin laborables, el lunes.
+    /// </summary>
+    procedure UltimoLaborableSemana(Fecha: Date): Date
+    var
+        Lunes: Date;
+        Dia: Date;
+    begin
+        Lunes := LunesSemana(Fecha);
+        for Dia := Lunes + 6 downto Lunes do
+            if EsLaborable(Dia) then
+                exit(Dia);
+        exit(Lunes);
     end;
 
     /// <summary>
@@ -119,15 +175,24 @@ codeunit 53000 "PLF Calendario"
     local procedure LeerCalendario()
     var
         InformacionEmpresa: Record "Company Information";
+        Almacen: Record Location;
     begin
         if CalendarioLeido then
             exit;
+        CalendarioLeido := true;
+        LeerConfiguracion();
+        Almacen.SetLoadFields("Base Calendar Code");
+        if Almacen.Get(Configuracion.Almacen) then
+            if Almacen."Base Calendar Code" <> '' then begin
+                CodCalendarioBase := Almacen."Base Calendar Code";
+                GestionCalendario.SetSource(Almacen, CambioCalendario);
+                exit;
+            end;
         InformacionEmpresa.SetLoadFields("Base Calendar Code");
         if InformacionEmpresa.Get() then
             CodCalendarioBase := InformacionEmpresa."Base Calendar Code";
         if CodCalendarioBase <> '' then
             GestionCalendario.SetSource(InformacionEmpresa, CambioCalendario);
-        CalendarioLeido := true;
     end;
 
     #endregion
@@ -192,51 +257,70 @@ codeunit 53000 "PLF Calendario"
     #region Líneas de embotellado
 
     /// <summary>
-    /// Las líneas de embotellado: recursos de tipo máquina, no bloqueados, del grupo de recursos de
-    /// la configuración, por código. Da error si un código no cabe en la línea de fabricación del
-    /// pedido de ensamblado.
+    /// Las líneas de embotellado no bloqueadas, por código.
     /// </summary>
     procedure Lineas(var ListaLineas: List of [Code[20]])
     var
-        Recurso: Record Resource;
-        CabEnsamblado: Record "Assembly Header";
-        LineaLargaErr: Label 'El recurso %1 tiene más de %2 caracteres y no cabe en la línea de fabricación del pedido de ensamblado. Use un código más corto para las líneas de embotellado.', Comment = '%1 = código del recurso, %2 = longitud máxima';
+        Linea: Record "PLF Linea";
     begin
         Clear(ListaLineas);
-        LeerConfiguracion();
-        Configuracion.TestField("Grupo Recursos Lineas");
-        Recurso.SetRange(Type, Recurso.Type::Machine);
-        Recurso.SetRange("Resource Group No.", Configuracion."Grupo Recursos Lineas");
-        Recurso.SetRange(Blocked, false);
-        Recurso.SetLoadFields("No.");
-        if Recurso.FindSet() then
+        Linea.SetRange(Bloqueada, false);
+        Linea.SetLoadFields(Codigo);
+        if Linea.FindSet() then
             repeat
-                if StrLen(Recurso."No.") > MaxStrLen(CabEnsamblado."Linea Fabricacion") then
-                    Error(LineaLargaErr, Recurso."No.", MaxStrLen(CabEnsamblado."Linea Fabricacion"));
-                ListaLineas.Add(Recurso."No.");
-            until Recurso.Next() = 0;
+                ListaLineas.Add(Linea.Codigo);
+            until Linea.Next() = 0;
     end;
 
     /// <summary>
-    /// Minutos que se pueden fabricar en una línea un día: capacidad del recurso ese día (horas)
-    /// × 60 × % de capacidad útil de la configuración, redondeado hacia abajo. 0 si el día no es
-    /// laborable en el calendario de la empresa o la línea no existe.
+    /// Minutos que se pueden fabricar en cada línea un día, iguales para todas: los minutos de ese día
+    /// de la semana de la configuración × % de capacidad útil, redondeado hacia abajo. 0 si el
+    /// calendario dice que no se trabaja. Si se trabaja pero ese día de la semana tiene 0 minutos y el
+    /// calendario lo abre para esa fecha (un sábado que se trabaja), la media de lunes a viernes.
     /// </summary>
-    procedure MinutosLinea(Linea: Code[20]; Fecha: Date): Integer
+    procedure MinutosDia(Fecha: Date): Integer
     var
-        Recurso: Record Resource;
+        Minutos: Integer;
     begin
-        if not EsLaborable(Fecha) then
-            exit(0);
-        LeerConfiguracion();
-        Recurso.SetLoadFields("No.");
-        if not Recurso.Get(Linea) then
-            exit(0);
-        Recurso.SetRange("Date Filter", Fecha);
-        Recurso.CalcFields(Capacity);
-        if Recurso.Capacity <= 0 then
-            exit(0);
-        exit(Round(Recurso.Capacity * 60 * Configuracion."% Capacidad Util" / 100, 1, '<'));
+        if MinutosCache.Get(Fecha, Minutos) then
+            exit(Minutos);
+        if EsLaborable(Fecha) then begin
+            LeerConfiguracion();
+            Minutos := Configuracion.MinutosDiaSemana(Date2DWY(Fecha, 1));
+            if (Minutos = 0) and AbiertoEnFecha(Fecha) then
+                Minutos := Configuracion.MinutosMediaLunesViernes();
+            Minutos := Round(Minutos * Configuracion."% Capacidad Util" / 100, 1, '<');
+        end;
+        MinutosCache.Add(Fecha, Minutos);
+        exit(Minutos);
+    end;
+
+    /// <summary>
+    /// Si el calendario base tiene, para esa fecha concreta (sin repetición), un cambio que la marca
+    /// como laborable: en el del almacén o la empresa (calendario personalizado) o en el propio
+    /// calendario base.
+    /// </summary>
+    local procedure AbiertoEnFecha(Fecha: Date): Boolean
+    var
+        CambioPersonalizado: Record "Customized Calendar Change";
+        CambioBase: Record "Base Calendar Change";
+    begin
+        LeerCalendario();
+        if CodCalendarioBase = '' then
+            exit(false);
+        CambioPersonalizado.SetRange("Source Type", CambioCalendario."Source Type");
+        CambioPersonalizado.SetRange("Source Code", CambioCalendario."Source Code");
+        CambioPersonalizado.SetRange("Base Calendar Code", CodCalendarioBase);
+        CambioPersonalizado.SetRange("Recurring System", CambioPersonalizado."Recurring System"::" ");
+        CambioPersonalizado.SetRange(Date, Fecha);
+        CambioPersonalizado.SetRange(Nonworking, false);
+        if not CambioPersonalizado.IsEmpty() then
+            exit(true);
+        CambioBase.SetRange("Base Calendar Code", CodCalendarioBase);
+        CambioBase.SetRange("Recurring System", CambioBase."Recurring System"::" ");
+        CambioBase.SetRange(Date, Fecha);
+        CambioBase.SetRange(Nonworking, false);
+        exit(not CambioBase.IsEmpty());
     end;
 
     #endregion

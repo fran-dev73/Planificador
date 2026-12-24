@@ -19,43 +19,64 @@ page 53005 "PLF Planificador"
             {
                 trigger AlListo()
                 begin
+                    // Al abrir no se carga nada: se espera a que se elija una pestaña. Si la pantalla
+                    // se vuelve a montar (por ejemplo, al cerrar una ventana encima), se le devuelve lo
+                    // último que tenía, sin recalcular.
                     Listo := true;
+                    if HayVista then
+                        Recargar(false);
                 end;
 
                 trigger AlCambiarVista(Vista: Text)
                 begin
-                    VistaActual := Vista;
-                    Recargar();
+                    VistaActual := VistaComun.LeerVista(Vista);
+                    HayVista := true;
+                    Recargar(false);
                 end;
 
                 trigger AlNavegar(Vista: Text; Fecha: Text)
                 begin
-                    VistaActual := Vista;
+                    VistaActual := VistaComun.LeerVista(Vista);
                     FechaActual := VistaComun.LeerFecha(Fecha);
                     if FechaActual = 0D then
                         FechaActual := WorkDate();
-                    Recargar();
+                    HayVista := true;
+                    Recargar(false);
                 end;
 
                 trigger AlAccion(Vista: Text; Accion: Text; Clave: Text)
                 var
+                    AccionVista: Enum "PLF Accion Vista";
                     Mensaje: Text;
                 begin
-                    VistaActual := Vista;
+                    VistaActual := VistaComun.LeerVista(Vista);
+                    AccionVista := VistaComun.LeerAccion(Accion);
+                    // Lo que cambia datos (en cualquier pestaña, también Actualizar) hace que el tablero
+                    // vuelva a leer BC, ya antes de la acción: generar usa los datos de este momento.
+                    if not VistaComun.SoloConsulta(AccionVista) then
+                        VistaTablero.Invalidar();
                     case VistaActual of
-                        TableroTok:
-                            Mensaje := VistaTablero.Accion(Accion, Clave);
-                        GranelesTok:
-                            Mensaje := VistaGraneles.Accion(Accion, Clave);
-                        InsumosTok:
-                            Mensaje := VistaInsumos.Accion(Accion, Clave);
+                        VistaActual::Tablero, VistaActual::Elaboraciones:
+                            Mensaje := VistaTablero.Accion(AccionVista, Clave);
+                        VistaActual::Graneles:
+                            Mensaje := VistaGraneles.Accion(AccionVista, Clave);
+                        VistaActual::Insumos:
+                            Mensaje := VistaInsumos.Accion(AccionVista, Clave);
                         else
-                            Mensaje := VistaPlan.Accion(Accion, Clave);
+                            Mensaje := VistaPlan.Accion(AccionVista, Clave);
+                    end;
+                    // Consultar (por qué, detalle, abrir) no cambia nada: no se vuelve a montar la pestaña.
+                    if VistaComun.SoloConsulta(AccionVista) then begin
+                        CurrPage.Planificador.MostrarMensaje(Mensaje, VistaComun.Identificador(Enum::"PLF Tipo Mensaje"::Info));
+                        exit;
                     end;
                     Commit();
-                    Recargar();
+                    // Lo hecho en otra pestaña puede cambiar el material: Insumos se recalcula al volver.
+                    if VistaActual <> VistaActual::Insumos then
+                        VistaInsumos.Invalidar();
+                    Recargar(true);
                     if Mensaje <> '' then
-                        CurrPage.Planificador.MostrarMensaje(Mensaje, OkTok);
+                        CurrPage.Planificador.MostrarMensaje(Mensaje, VistaComun.Identificador(Enum::"PLF Tipo Mensaje"::Ok));
                 end;
 
                 trigger AlMover(Clave: Text; Linea: Text; Dia: Text; Posicion: Integer)
@@ -64,8 +85,9 @@ page 53005 "PLF Planificador"
                 begin
                     Avisos := VistaTablero.Mover(Clave, CopyStr(Linea, 1, 20), VistaComun.LeerFecha(Dia), Posicion);
                     Commit();
-                    VistaActual := TableroTok;
-                    Recargar();
+                    VistaInsumos.Invalidar();
+                    VistaActual := VistaActual::Tablero;
+                    Recargar(true);
                     CurrPage.Planificador.MostrarAvisos(Avisos);
                 end;
             }
@@ -78,39 +100,57 @@ page 53005 "PLF Planificador"
         VistaTablero: Codeunit "PLF Vista Tablero";
         VistaGraneles: Codeunit "PLF Vista Graneles";
         VistaInsumos: Codeunit "PLF Vista Insumos";
-        VistaActual: Text;
+        VistaActual: Enum "PLF Vista";
         FechaActual: Date;
         Listo: Boolean;
-        TableroTok: Label 'tablero', Locked = true;
-        GranelesTok: Label 'graneles', Locked = true;
-        InsumosTok: Label 'insumos', Locked = true;
-        PlanTok: Label 'plan', Locked = true;
-        OkTok: Label 'ok', Locked = true;
+        HayVista: Boolean;
+        // Lo último que se ha montado de cada pestaña y semana: volver a ella no recalcula. Se
+        // vacía al cambiar algo (acciones que no son de consulta y mover).
+        DatosMontados: Dictionary of [Text, JsonObject];
 
     trigger OnOpenPage()
     begin
         FechaActual := WorkDate();
-        VistaActual := PlanTok;
+        VistaActual := VistaActual::Plan;
     end;
 
-    local procedure Recargar()
+    local procedure OlvidarTablero()
+    var
+        Clave: Text;
+    begin
+        foreach Clave in DatosMontados.Keys() do
+            if Clave.StartsWith(VistaComun.Identificador(VistaActual::Tablero) + '|') or Clave.StartsWith(VistaComun.Identificador(VistaActual::Elaboraciones) + '|') then
+                DatosMontados.Remove(Clave);
+    end;
+
+    local procedure Recargar(Recalcular: Boolean)
     var
         Datos: JsonObject;
+        Clave: Text;
     begin
         if not Listo then
             exit;
-        case VistaActual of
-            TableroTok:
-                Datos := VistaTablero.Construir(FechaActual);
-            GranelesTok:
-                Datos := VistaGraneles.Construir(FechaActual);
-            InsumosTok:
-                Datos := VistaInsumos.Construir(FechaActual);
-            else begin
-                VistaActual := PlanTok;
-                Datos := VistaPlan.Construir(FechaActual);
+        if Recalcular then
+            Clear(DatosMontados);
+        Clave := VistaComun.Identificador(VistaActual) + '|' + Format(FechaActual, 0, 9);
+        if not DatosMontados.Get(Clave, Datos) then begin
+            case VistaActual of
+                VistaActual::Tablero:
+                    Datos := VistaTablero.Construir(FechaActual);
+                VistaActual::Elaboraciones:
+                    Datos := VistaTablero.ConstruirElaboraciones(FechaActual);
+                VistaActual::Graneles:
+                    Datos := VistaGraneles.Construir(FechaActual);
+                VistaActual::Insumos:
+                    Datos := VistaInsumos.Construir(FechaActual);
+                else
+                    Datos := VistaPlan.Construir(FechaActual);
             end;
+            // Al abrir una semana, lo que no cabe en ella pasa a otras: las ya montadas no valen.
+            if VistaTablero.HaCambiadoPropuesta() then
+                OlvidarTablero();
+            DatosMontados.Set(Clave, Datos);
         end;
-        CurrPage.Planificador.Cargar(VistaActual, Datos);
+        CurrPage.Planificador.Cargar(VistaComun.Identificador(VistaActual), Datos);
     end;
 }

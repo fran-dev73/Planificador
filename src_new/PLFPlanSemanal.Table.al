@@ -71,6 +71,12 @@ table 53005 "PLF Plan Semanal"
             ToolTip = 'Especifica el stock previsto al acabar la semana: stock al empezar más la fabricación que cuenta menos la previsión.';
             DecimalPlaces = 0 : 2;
         }
+        field(26; "Imputada Posterior"; Decimal)
+        {
+            Caption = 'En pedidos posteriores';
+            ToolTip = 'Especifica lo que hay en pedidos de ensamblado creados para esta semana, o una anterior, que vencen más tarde. Cuenta para el stock en la semana de su vencimiento; aquí solo evita proponer dos veces lo mismo.';
+            DecimalPlaces = 0 : 2;
+        }
         field(30; "Propuesta Cancelada"; Boolean)
         {
             Caption = 'Propuesta cancelada';
@@ -96,7 +102,6 @@ table 53005 "PLF Plan Semanal"
         key(PK; "No. Producto", Lunes)
         {
             Clustered = true;
-            SumIndexFields = Prevision, Imputada, Propuesta;
         }
         key(Semana; Lunes, "No. Producto") { }
     }

@@ -11,45 +11,42 @@ html, body { height: 100%; margin: 0; }
   min-height: 400px;
   overflow: auto;
 }
-.plf-app { padding: 6px; }
+.plf-app { padding: 4px 6px; }
 
-/* Cabecera: pestañas y modo oscuro */
+/* Cabecera en una fila: pestañas, barra (periodo y acciones), fecha del cálculo y modo oscuro */
 .plf-cabecera {
-  display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
-  border-bottom: 2px solid #2f5d8a; margin-bottom: 8px; padding-bottom: 4px;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px;
+  border-bottom: 2px solid #2f5d8a; margin-bottom: 6px; padding-bottom: 4px;
 }
 .plf-pestanas { display: flex; gap: 4px; }
 .plf-pestana { border-radius: 6px 6px 0 0; font-weight: 600; }
 .plf-pestana.plf-activa { background: #2f5d8a; border-color: #2f5d8a; color: #fff; }
-.plf-cabecera-derecha { display: flex; align-items: center; gap: 10px; }
+.plf-cabecera-derecha { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 .plf-calculado { color: #555; font-size: 11px; }
 
 /* Aviso de plan desactualizado */
 .plf-desactualizado {
-  margin-bottom: 8px; padding: 6px 10px; border-radius: 4px; font-weight: 600;
+  margin-bottom: 6px; padding: 6px 10px; border-radius: 4px; font-weight: 600;
   background: #fff4e5; border: 1px solid #f0a54a; color: #7a4a00;
 }
 
-/* Barra: periodo y acciones */
-.plf-barra {
-  display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
-  padding: 8px 10px; margin-bottom: 8px; background: #f4f7fb; border: 1px solid #d8e1ec; border-radius: 8px;
-}
-.plf-nav, .plf-acciones { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-.plf-periodo { font-size: 16px; font-weight: 600; min-width: 90px; text-align: center; }
+/* Barra dentro de la cabecera: periodo y acciones */
+.plf-barra { flex: 1; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
+.plf-nav, .plf-acciones { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.plf-periodo { font-size: 14px; font-weight: 600; min-width: 80px; text-align: center; }
 .plf-fecha {
-  font-family: inherit; font-size: 13px; padding: 4px 6px;
+  font-family: inherit; font-size: 12px; padding: 3px 5px;
   border: 1px solid #b9c6d6; border-radius: 6px; background: #fff; color: #1f3b57;
 }
 
 /* Botones */
 .plf-btn {
-  font-family: inherit; font-size: 13px; padding: 6px 12px; border: 1px solid #b9c6d6;
+  font-family: inherit; font-size: 12px; padding: 4px 10px; border: 1px solid #b9c6d6;
   border-radius: 6px; background: #fff; color: #1f3b57; cursor: pointer;
 }
 .plf-btn:hover:not(:disabled) { background: #e9f0f8; }
 .plf-btn:disabled { opacity: .5; cursor: default; }
-.plf-btn-icono { font-size: 16px; padding: 2px 10px; }
+.plf-btn-icono { font-size: 14px; padding: 2px 8px; }
 .plf-btn-principal { background: #2f5d8a; border-color: #2f5d8a; color: #fff; }
 .plf-btn-principal:hover:not(:disabled) { background: #3a6c9e; }
 
@@ -63,6 +60,24 @@ html, body { height: 100%; margin: 0; }
 .plf-avisos-alerta { display: block; background: #fff4e5; border: 1px solid #f0a54a; }
 .plf-avisos ul { margin: 4px 0 0 18px; padding: 0; }
 
+/* Espera: círculo girando con el texto, en una capa sobre el contenido, que se atenúa y no se
+   puede tocar. El aviso queda a la vista aunque se haya bajado por el tablero (sticky). */
+.plf-zona { position: relative; }
+.plf-capa-espera { position: absolute; inset: 0; z-index: 10; min-height: 200px; cursor: progress; }
+div.plf-espera {
+  position: sticky; top: 80px; margin: 60px auto 0; width: max-content; max-width: 80%;
+  display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 20px 32px;
+  background: #fff; border: 1px solid #a9c3e0; border-radius: 10px; box-shadow: 0 4px 16px rgba(0, 0, 0, .15);
+  font-size: 14px; font-weight: 600; color: #1f3b57;
+}
+.plf-girando {
+  display: inline-block; flex: none; width: 40px; height: 40px; border-radius: 50%;
+  border: 4px solid #d3e1f0; border-top-color: #2f5d8a; animation: plf-girar .8s linear infinite;
+}
+@keyframes plf-girar { to { transform: rotate(360deg); } }
+.plf-atenuado { opacity: .4; transition: opacity .3s; }
+@media (prefers-reduced-motion: reduce) { .plf-girando { animation-duration: 2.4s; } }
+
 /* Contenido */
 .plf-contenido { min-height: 200px; }
 .plf-vacio { padding: 24px; text-align: center; color: #666; font-size: 14px; }
@@ -72,6 +87,7 @@ html, body { height: 100%; margin: 0; }
 .plf-punto { display: inline-block; width: 11px; height: 11px; border-radius: 50%; flex: none; }
 .plf-mat-hay { background: #2f8a4b; }
 .plf-mat-compra { background: #f0a020; }
+.plf-mat-posible { background: #fff; box-shadow: inset 0 0 0 3px #7b3fa0; }
 .plf-mat-elaborar { background: #7b3fa0; }
 .plf-mat-falta { background: #b3261e; }
 .plf-mat-sinlm { background: #b0b0b0; }
@@ -82,7 +98,6 @@ html, body { height: 100%; margin: 0; }
 .plf-oscuro .plf-pestana.plf-activa { background: #3d6fa3; border-color: #3d6fa3; color: #fff; }
 .plf-oscuro .plf-calculado, .plf-oscuro .plf-vacio { color: #a9b3be; }
 .plf-oscuro .plf-desactualizado { background: #2e2414; border-color: #8a5a1e; color: #f3c27a; }
-.plf-oscuro .plf-barra { background: #1f242a; border-color: #323942; }
 .plf-oscuro .plf-btn { background: #262c33; border-color: #3d4651; color: #dbe4ee; }
 .plf-oscuro .plf-btn:hover:not(:disabled) { background: #313943; }
 .plf-oscuro .plf-btn-principal { background: #3d6fa3; border-color: #3d6fa3; color: #fff; }
@@ -93,6 +108,8 @@ html, body { height: 100%; margin: 0; }
 .plf-oscuro .plf-msg-error { background: #3a1d1a; border-color: #8a3a32; color: #f2b8b0; }
 .plf-oscuro .plf-avisos-alerta { background: #2e2414; border-color: #8a5a1e; }
 .plf-oscuro .plf-elegido { outline-color: #6fa3d8; }
+.plf-oscuro div.plf-espera { background: #1f242a; border-color: #36597d; color: #dbe4ee; box-shadow: 0 4px 16px rgba(0, 0, 0, .5); }
+.plf-oscuro .plf-girando { border-color: #36597d; border-top-color: #6fa3d8; }
 
 /* Plan (y parrilla fila × semana que comparte con Insumos) */
 .plf-herramientas { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 6px; }
@@ -106,7 +123,7 @@ html, body { height: 100%; margin: 0; }
 .plf-leyenda-item { display: inline-flex; align-items: center; gap: 4px; }
 .plf-muestra { display: inline-block; width: 14px; height: 10px; border-radius: 2px; border: 1px solid #c9d2dc; }
 .plf-parrilla-marco {
-  overflow: auto; max-height: calc(100vh - 190px); min-height: 200px;
+  overflow: auto; min-height: 200px;
   border: 1px solid #d8e1ec; border-radius: 6px;
 }
 .plf-parrilla { border-collapse: separate; border-spacing: 0; font-size: 11px; }
@@ -135,8 +152,8 @@ html, body { height: 100%; margin: 0; }
 .plf-fila-desc { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #333; }
 .plf-fila-datos { color: #555; font-size: 10px; }
 .plf-politica { margin-left: auto; font-size: 10px; padding: 0 6px; border-radius: 8px; background: #e3e8ee; color: #333; }
-.plf-politica-stockFijo { background: #e6f0fa; color: #1f3b57; }
-.plf-politica-bajoPedido { background: #fff1db; color: #7a4a00; }
+.plf-politica-stockfijo { background: #e6f0fa; color: #1f3b57; }
+.plf-politica-bajopedido { background: #fff1db; color: #7a4a00; }
 .plf-politica-compra { background: #eeeeee; color: #666; }
 .plf-vencida { color: #b3261e; font-weight: 600; }
 .plf-con-imputada, .plf-muestra.plf-con-imputada { background: #e6f0fa; }
@@ -179,8 +196,8 @@ html, body { height: 100%; margin: 0; }
 .plf-oscuro .plf-sin-dato { background: #1b1e22; }
 .plf-oscuro .plf-fila-desc, .plf-oscuro .plf-txt-stock { color: #dbe4ee; }
 .plf-oscuro .plf-politica { background: #2b3138; color: #dbe4ee; }
-.plf-oscuro .plf-politica-stockFijo { background: #1c2836; color: #a9c3e0; }
-.plf-oscuro .plf-politica-bajoPedido { background: #2e2414; color: #f3c27a; }
+.plf-oscuro .plf-politica-stockfijo { background: #1c2836; color: #a9c3e0; }
+.plf-oscuro .plf-politica-bajopedido { background: #2e2414; color: #f3c27a; }
 .plf-oscuro .plf-politica-compra { background: #26292d; color: #a9b3be; }
 .plf-oscuro .plf-con-imputada, .plf-oscuro .plf-muestra.plf-con-imputada { background: #1c2836; }
 .plf-oscuro .plf-con-propuesta, .plf-oscuro .plf-muestra.plf-con-propuesta { background: #1d2e23; }
@@ -198,15 +215,25 @@ html, body { height: 100%; margin: 0; }
 .plf-oscuro .plf-tarde { color: #ff8a80 !important; }
 
 /* Tablero */
-.plf-tab-pista { margin-bottom: 8px; color: #666; font-style: italic; }
+.plf-tab-pista { margin-bottom: 6px; color: #666; font-style: italic; }
+/* Marco: la rejilla se desplaza dentro, con los días arriba y las líneas a la izquierda fijos; el
+   panel (sin colocar o leyenda) va a la derecha. La sombra tapa el hueco entre cabeceras fijas. */
+.plf-tab-marco { display: flex; gap: 6px; }
+.plf-tab-desplazable { flex: 1; min-width: 0; overflow: auto; }
 .plf-tab-rejilla { display: grid; gap: 4px; align-items: stretch; }
-.plf-tab-esquina { font-weight: 600; font-size: 14px; padding: 6px; }
-.plf-tab-cab-dia { background: #2f5d8a; color: #fff; padding: 6px; border-radius: 4px; font-weight: 600; text-transform: capitalize; }
+.plf-tab-esquina, .plf-tab-cab-dia, .plf-tab-cab-linea { position: sticky; box-shadow: 0 0 0 2px #fff; }
+.plf-tab-esquina { top: 0; left: 0; z-index: 3; background: #fff; display: flex; align-items: center; gap: 4px; }
+.plf-tab-cab-dia { top: 0; z-index: 2; background: #2f5d8a; color: #fff; padding: 4px 6px; border-radius: 4px; font-weight: 600; text-transform: capitalize; }
 .plf-tab-cab-dia.plf-tab-cerrado { background: #8a8a8a; }
+.plf-tab-cab-dia.plf-tab-pasado { opacity: 1; background: #6f8fae; }
+.plf-tab-btn-aviso { background: #fff4e5; border-color: #f0a54a; color: #7a4a00; font-weight: 600; }
+.plf-tab-esquina .plf-activa { outline: 2px solid #2f5d8a; outline-offset: 1px; }
+.plf-tab-panel { flex: none; width: 300px; overflow: auto; padding: 6px 8px; border: 1px solid #d8e1ec; border-radius: 6px; background: #f4f7fb; }
+.plf-tab-panel-cab { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 4px; }
 .plf-tab-cab-sub { font-weight: 400; font-size: 11px; opacity: .85; text-transform: none; }
-.plf-tab-cab-linea { background: #eef2f6; border-radius: 4px; padding: 6px; }
+.plf-tab-cab-linea { left: 0; z-index: 1; background: #eef2f6; border-radius: 4px; padding: 4px; overflow: hidden; }
 .plf-tab-cod-linea { font-weight: 700; }
-.plf-tab-desc-linea { font-size: 11px; color: #555; }
+.plf-tab-desc-linea { font-size: 10px; color: #555; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .plf-tab-celda { background: #fafbfc; border: 1px solid #dde3ea; border-radius: 4px; min-height: 90px; padding: 4px; display: flex; flex-direction: column; gap: 4px; }
 .plf-tab-pendiente { background: #f3f0e8; border-style: dashed; }
 .plf-tab-celda.plf-tab-cerrado { background: #eeeeee; }
@@ -231,17 +258,29 @@ html, body { height: 100%; margin: 0; }
 .plf-tab-etiqueta { margin-left: auto; font-size: 10px; padding: 0 5px; border-radius: 8px; background: #eef2f6; color: #333; }
 .plf-tab-descripcion { font-size: 11px; color: #444; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .plf-tab-tarjeta-pie { display: flex; justify-content: space-between; font-size: 11px; color: #333; }
+.plf-tab-cambio { flex: none; height: 5px; border-radius: 3px; }
+.plf-tab-formato { background: #f5c400; }
+.plf-tab-limpieza { background: #1e9bd7; }
+.plf-tab-formato.plf-tab-limpieza { background: linear-gradient(to right, #f5c400 66.67%, #1e9bd7 66.67%); }
+.plf-tab-muestra-cambio { display: inline-block; width: 24px; }
 .plf-tab-tarde { font-size: 10px; color: #b3261e; }
-.plf-tab-sin-colocar { margin-top: 8px; padding: 6px 10px; border: 1px solid #f0a54a; border-radius: 4px; background: #fff4e5; }
 .plf-tab-sin-colocar ul { margin: 4px 0 0 18px; padding: 0; }
-.plf-tab-sin-colocar li { cursor: pointer; }
-.plf-tab-leyenda { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 8px; font-size: 11px; color: #444; }
+.plf-tab-sin-colocar li { cursor: pointer; margin-bottom: 3px; }
+.plf-tab-sin-resumen { font-weight: 600; }
+.plf-tab-leyenda { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 4px; font-size: 11px; color: #444; }
+.plf-tab-leyenda-grupo { margin-left: 8px; }
 .plf-tab-leyenda-elem { display: inline-flex; align-items: center; gap: 5px; }
 .plf-tab-muestra { display: inline-block; width: 18px; height: 12px; border: 1px solid #c9d2dc; border-left-width: 5px; border-radius: 2px; }
 .plf-oscuro .plf-tab-pista, .plf-oscuro .plf-tab-carga, .plf-oscuro .plf-tab-descripcion,
 .plf-oscuro .plf-tab-desc-linea, .plf-oscuro .plf-tab-leyenda { color: #a9b3be; }
 .plf-oscuro .plf-tab-cab-dia { background: #2b4a6b; }
 .plf-oscuro .plf-tab-cab-dia.plf-tab-cerrado { background: #3a3f45; }
+.plf-oscuro .plf-tab-cab-dia.plf-tab-pasado { background: #3b5068; }
+.plf-oscuro .plf-tab-esquina, .plf-oscuro .plf-tab-cab-dia, .plf-oscuro .plf-tab-cab-linea { box-shadow: 0 0 0 2px #16191d; }
+.plf-oscuro .plf-tab-esquina { background: #16191d; }
+.plf-oscuro .plf-tab-esquina .plf-activa { outline-color: #6fa3d8; }
+.plf-oscuro .plf-tab-btn-aviso { background: #2e2414; border-color: #8a5a1e; color: #f3c27a; }
+.plf-oscuro .plf-tab-panel { background: #1f242a; border-color: #323942; }
 .plf-oscuro .plf-tab-cab-linea { background: #222830; }
 .plf-oscuro .plf-tab-celda { background: #1c2026; border-color: #323942; }
 .plf-oscuro .plf-tab-pendiente { background: #24221d; }
@@ -257,7 +296,6 @@ html, body { height: 100%; margin: 0; }
 .plf-oscuro .plf-tab-etiqueta { background: #323942; color: #dbe4ee; }
 .plf-oscuro .plf-tab-tarjeta-pie { color: #c3ccd6; }
 .plf-oscuro .plf-tab-tarde, .plf-oscuro .plf-tab-carga.plf-tab-exceso { color: #ff8a80; }
-.plf-oscuro .plf-tab-sin-colocar { background: #2e2414; border-color: #8a5a1e; }
 .plf-oscuro .plf-tab-muestra { border-color: #3d4651; }
 
 /* Graneles */
@@ -297,3 +335,33 @@ html, body { height: 100%; margin: 0; }
 .plf-oscuro .plf-gra-tabla td.plf-gra-tarde, .plf-oscuro .plf-gra-muestra.plf-gra-tarde { background: #331d2a; border-color: #ff8a80; }
 .plf-oscuro .plf-gra-tabla td.plf-gra-falta, .plf-oscuro .plf-gra-muestra.plf-gra-falta { background: #3a1d1a; border-color: #8a3a32; }
 .plf-oscuro .plf-gra-tabla td.plf-gra-sobrante { background: #2e2414; border-color: #8a5a1e; }
+.plf-oscuro .plf-mat-posible { background: #16191d; box-shadow: inset 0 0 0 3px #9a64c4; }
+.plf-tab-muestra-aviso { border: 2px solid #f0a54a; background: #fafbfc; }
+.plf-oscuro .plf-tab-muestra-aviso { border-color: #8a5a1e; background: #1c2026; }
+
+/* Elaboraciones (desde el tablero) */
+.plf-tab-btn-elab { margin-right: 8px; font-weight: 600; }
+.plf-ela-marco { overflow: auto; }
+.plf-ela-bloque { margin-bottom: 8px; border: 1px solid #d8e1ec; border-radius: 6px; padding: 4px 8px; }
+.plf-ela-cab { display: flex; align-items: center; gap: 12px; padding: 2px 4px; border-radius: 4px; }
+.plf-ela-dia { min-width: 110px; text-transform: capitalize; }
+.plf-ela-producto { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.plf-ela-tipo { color: #555; font-size: 11px; }
+.plf-ela-granel { margin: 4px 0 2px 24px; color: #1f3b57; font-weight: 600; }
+.plf-ela-origen { display: grid; grid-template-columns: 14px minmax(260px, 1fr) 90px 200px; align-items: center; gap: 8px; margin-left: 40px; padding: 1px 6px; border-radius: 4px; }
+.plf-ela-origen.plf-ela-stock, .plf-ela-origen.plf-ela-falta { grid-template-columns: minmax(274px, 1fr) 90px 200px; }
+.plf-ela-num { text-align: right; font-variant-numeric: tabular-nums; }
+.plf-ela-ok .plf-ela-plazo { color: #2f8a4b; }
+.plf-ela-justo .plf-ela-plazo { color: #7b3fa0; font-weight: 600; }
+.plf-ela-tarde { background: #fdecea; }
+.plf-ela-tarde .plf-ela-plazo, .plf-ela-falta { color: #b3261e; font-weight: 600; }
+.plf-ela-elegible { cursor: pointer; }
+.plf-ela-elegible:hover { background: #eef4fb; }
+.plf-oscuro .plf-ela-bloque { border-color: #323942; }
+.plf-oscuro .plf-ela-tipo { color: #a9b3be; }
+.plf-oscuro .plf-ela-granel { color: #a9c3e0; }
+.plf-oscuro .plf-ela-ok .plf-ela-plazo { color: #7fd197; }
+.plf-oscuro .plf-ela-justo .plf-ela-plazo { color: #d2a8f0; }
+.plf-oscuro .plf-ela-tarde { background: #3a1d1a; }
+.plf-oscuro .plf-ela-tarde .plf-ela-plazo, .plf-oscuro .plf-ela-falta { color: #ff8a80; }
+.plf-oscuro .plf-ela-elegible:hover { background: #1c2836; }

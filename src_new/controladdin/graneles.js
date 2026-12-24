@@ -51,7 +51,7 @@
   }
 
   function hayQueElaborar(g) {
-    return (g.dias || []).some(function (d) { return d.aElaborar > 0; });
+    return (g.dias || []).some(function (d) { return d.aElaborar > 0; }) || (g.empezarAntes || []).length > 0;
   }
 
   function dibujar(datos, contenedor) {
@@ -94,6 +94,11 @@
       var nombre = el('td', 'plf-gra-col-granel');
       nombre.appendChild(el('div', 'plf-gra-producto', g.producto));
       nombre.appendChild(el('div', 'plf-gra-descripcion', (g.descripcion || '') + (g.unidad ? ' · ' + g.unidad : '')));
+      // Elaboraciones que hacen falta después del domingo pero hay que empezar esta semana.
+      (g.empezarAntes || []).forEach(function (l) {
+        nombre.appendChild(el('div', 'plf-gra-inicio', 'Empezar ' + PLF.textoFecha(l.inicio) + ': ' +
+          PLF.numero(l.aElaborar, 2) + ' para el ' + PLF.textoFecha(l.fecha)));
+      });
       tr.appendChild(nombre);
       tr.appendChild(el('td', 'plf-gra-col-num', PLF.numero(g.stock, 2)));
       dias.forEach(function (d) { tr.appendChild(celdaDia(g, porFecha[d.fecha])); });
